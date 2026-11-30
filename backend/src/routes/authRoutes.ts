@@ -1,12 +1,13 @@
 ﻿import { Router } from "express";
-import { notImplemented } from "../controllers/notImplementedController.js";
+import { login, me } from "../controllers/usuarioController.js";
 import { asyncHandler } from "../lib/http.js";
+import { requireAuth } from "../middlewares/auth.js";
 import { validate } from "../middlewares/validate.js";
 import { loginSchema } from "../schemas/index.js";
 
 const router = Router();
 
-router.post("/login", validate({ body: loginSchema }), asyncHandler(notImplemented("Login")));
-router.get("/me", asyncHandler(notImplemented("Consulta do usuário autenticado")));
+router.post("/login", validate({ body: loginSchema }), asyncHandler(login));
+router.get("/me", requireAuth, asyncHandler(me));
 
 export default router;
