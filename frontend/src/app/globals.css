@@ -1,13 +1,44 @@
 @import "tailwindcss";
 
+/* Cores e fontes tiradas do protótipo (docs/prototipos). Telas escuras entram na Fase 4. */
 @theme {
+  /* Marca IFMA */
   --color-ifma-verde: #2f9e41;
   --color-ifma-verde-escuro: #1f6e2c;
   --color-ifma-vermelho: #cd191e;
+  --color-ifma-amarelo: #f5b800;
+  --color-ifma-azul: #1f4fa8;
+
+  /* Superfícies e texto */
+  --color-fundo: #f6f8f4;
+  --color-superficie: #ffffff;
+  --color-tinta: #12261a;
+  --color-tinta-suave: #4a5c50;
+  --color-borda: #cfd8d0;
+  --color-neutro: #eaefe9;
+
+  /* Ações e estados */
+  --color-acao: #1f7a33;
+  --color-verde-claro: #e3f3e6;
+  --color-azul-claro: #e1e9f8;
+  --color-amarelo-claro: #fdf0cc;
+  --color-amarelo-texto: #7a5200;
+  --color-vermelho-claro: #fde5e5;
+
   --font-sans: var(--font-lexend), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-plex-mono), ui-monospace, monospace;
 }
 
+html {
+  @apply bg-neutro;
+}
+
 body {
-  @apply bg-white text-zinc-900 antialiased;
+  @apply bg-neutro text-tinta antialiased;
+}
+
+/* Foco visível para navegação por teclado. */
+:focus-visible {
+  outline: 2px solid var(--color-ifma-azul);
+  outline-offset: 2px;
 }
