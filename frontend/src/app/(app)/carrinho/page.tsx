@@ -2,7 +2,7 @@
 
 import { Clock, ShoppingBag, Utensils } from "lucide-react";
 import Link from "next/link";
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import useSWR from "swr";
 import { Alert } from "@/components/Alert";
 import { Button } from "@/components/Button";
@@ -20,6 +20,12 @@ import type { Produto } from "@/lib/types";
 
 export default function CarrinhoPage() {
   const { items, total, setQuantity, remove } = useCart();
+  // "Repetir pedido" manda ?faltou=Item1,Item2 com o que não estava disponível agora.
+  const [faltou, setFaltou] = useState<string[]>([]);
+  useEffect(() => {
+    const raw = new URLSearchParams(window.location.search).get("faltou");
+    setFaltou(raw ? raw.split(",") : []);
+  }, []);
   // Reconfere o estoque a cada abertura: o item pode ter esgotado depois de ser adicionado.
   const { data: menu } = useSWR<Produto[]>("/produtos", fetcher, { revalidateOnMount: true, refreshInterval: 15_000 });
 
@@ -65,6 +71,11 @@ export default function CarrinhoPage() {
       <PageHeader title="Carrinho" back />
 
       <div className="flex flex-col gap-3 px-4 pb-28">
+        {faltou.length > 0 && (
+          <Alert tone="warning" title="Alguns itens ficaram de fora">
+            {faltou.join(", ")} {faltou.length === 1 ? "não está disponível" : "não estão disponíveis"} agora.
+          </Alert>
+        )}
         {unavailable.length > 0 && (
           <Alert tone="error" title={`${unavailable[0].item.nome} esgotou`}>
             Remova o item para escolher o horário.

@@ -70,6 +70,21 @@ export const deliverByCodeSchema = z
   })
   .strict();
 
+// Cancelamento: o aluno não precisa de motivo; a cantina precisa (checado no controller, por perfil).
+export const cancelOrderSchema = z
+  .object({ motivo: z.string().trim().min(1).max(500).optional() })
+  .strict();
+
+// Histórico do aluno. "ativo=true" devolve só os pedidos de hoje que ainda não terminaram.
+export const listMyOrdersQuerySchema = z.object({
+  ativo: z
+    .enum(["true", "false"])
+    .transform((v) => v === "true")
+    .optional(),
+});
+
+export type CancelOrderInput = z.infer<typeof cancelOrderSchema>;
+export type ListMyOrdersQuery = z.infer<typeof listMyOrdersQuerySchema>;
 export type CreateOrderInput = z.infer<typeof createOrderSchema>;
 export type CreateCounterOrderInput = z.infer<typeof createCounterOrderSchema>;
 export type UpdateOrderStatusInput = z.infer<typeof updateOrderStatusSchema>;

@@ -4,6 +4,7 @@ import { Clock } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import useSWR from "swr";
+import { ActiveOrders } from "@/components/ActiveOrders";
 import { Alert } from "@/components/Alert";
 import { CartBar } from "@/components/CartBar";
 import { EmptyState } from "@/components/EmptyState";
@@ -70,6 +71,7 @@ export default function CardapioPage() {
       <PageHeader title={title} subtitle={subtitle} />
 
       <div className="flex flex-col gap-3 px-4">
+        <ActiveOrders />
         <Input type="search" aria-label="Buscar no cardápio" placeholder="Buscar no cardápio" value={busca} onChange={(e) => setBusca(e.target.value)} />
 
         {categorias.length > 0 && (

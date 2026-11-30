@@ -3,14 +3,15 @@
 import { AlertTriangle, CheckCircle2, Clock, Store, Utensils } from "lucide-react";
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
-import { Suspense } from "react";
+import { Suspense, useState } from "react";
 import useSWR from "swr";
 import { Alert } from "@/components/Alert";
+import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
 import { OrderCode } from "@/components/OrderCode";
 import { PageHeader } from "@/components/PageHeader";
 import { StatusBadge } from "@/components/StatusBadge";
-import { ApiError, fetcher } from "@/lib/api";
+import { api, ApiError, fetcher } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { CANTINA } from "@/lib/config";
 import { formatClock, formatMoney, formatTimeRange, toNumber } from "@/lib/format";
@@ -67,7 +68,10 @@ function Timeline({ pedido }: { pedido: Pedido }) {
 function PedidoView() {
   const { id } = useParams<{ id: string }>();
   const isNew = useSearchParams().get("novo") === "1";
-  const { data: pedido, error, isLoading } = useSWR<Pedido>(`/pedidos/${id}`, fetcher, {
+  const [confirmingCancel, setConfirmingCancel] = useState(false);
+  const [canceling, setCanceling] = useState(false);
+  const [cancelError, setCancelError] = useState<string | null>(null);
+  const { data: pedido, error, isLoading, mutate } = useSWR<Pedido>(`/pedidos/${id}`, fetcher, {
     // Acompanha o andamento sem recarregar a página, até o pedido chegar a um estado final.
     refreshInterval: (latest) => (latest && FINAL.includes(latest.status) ? 0 : 10_000),
   });
@@ -96,6 +100,23 @@ function PedidoView() {
   const summary = pedido.itens.map((i) => `${i.quantidade}× ${i.nome}`).join(", ");
   const canceledAt = pedido.historico.find((h) => h.status === "CANCELADO")?.ocorrido_em;
   const done = pedido.status === "ENTREGUE" || pedido.status === "CANCELADO";
+
+  const cancel = async () => {
+    setCanceling(true);
+    setCancelError(null);
+    try {
+      // O backend confere o dono, o status e devolve o estoque; a resposta já é o pedido atualizado.
+      const updated = await api<Pedido>(`/pedidos/${pedido.id_pedido}/cancelar`, { method: "PATCH", json: {} });
+      await mutate(updated, { revalidate: false });
+      setConfirmingCancel(false);
+    } catch (e) {
+      setCancelError(e instanceof ApiError ? e.message : "Não foi possível cancelar o pedido.");
+      // O pedido pode ter mudado de status enquanto o aluno decidia; atualiza a tela.
+      if (e instanceof ApiError && e.codigo === "PEDIDO_NAO_CANCELAVEL") await mutate();
+    } finally {
+      setCanceling(false);
+    }
+  };
 
   return (
     <>
@@ -146,6 +167,31 @@ function PedidoView() {
         <p className="text-xs text-tinta-suave">
           {summary} · {formatMoney(toNumber(pedido.total))} · pagamento no balcão
         </p>
+
+        {cancelError && (
+          <Alert tone="error" title="Não foi possível cancelar">
+            {cancelError}
+          </Alert>
+        )}
+
+        {pedido.status === "RECEBIDO" &&
+          (confirmingCancel ? (
+            <Alert tone="warning" title={`Cancelar o pedido ${pedido.codigo}?`}>
+              <p>As unidades voltam ao estoque e a vaga no horário é liberada.</p>
+              <div className="mt-3 flex gap-2">
+                <Button variant="danger" loading={canceling} onClick={cancel}>
+                  Sim, cancelar
+                </Button>
+                <Button variant="secondary" disabled={canceling} onClick={() => setConfirmingCancel(false)}>
+                  Manter pedido
+                </Button>
+              </div>
+            </Alert>
+          ) : (
+            <Button variant="danger" onClick={() => setConfirmingCancel(true)}>
+              Cancelar pedido
+            </Button>
+          ))}
 
         {done && (
           <Link

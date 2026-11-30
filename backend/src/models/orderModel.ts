@@ -6,6 +6,8 @@ import {
   CODE_PREFIX,
   MAX_ACTIVE_ORDERS,
   MAX_DAILY_SEQUENCE,
+  canStaffCancel,
+  canStudentCancel,
   centsToDecimal,
   computeTotalCents,
   formatOrderCode,
@@ -280,4 +282,157 @@ export const findOrderById = async (id: number): Promise<OrderDetail | null> => 
     })),
     historico: history.map(({ status, ocorrido_em, motivo }) => ({ status, ocorrido_em, motivo })),
   };
+};
+
+type SummaryRow = RowDataPacket & {
+  id_pedido: number;
+  codigo: string;
+  data: string;
+  status: OrderStatus;
+  total: string;
+  data_criacao: Date;
+  id_janela: number | null;
+  hora_inicio: string | null;
+  hora_fim: string | null;
+};
+type SummaryItemRow = RowDataPacket & { id_pedido: number; id_produto: number; nome: string; quantidade: number };
+
+export type OrderSummary = {
+  id_pedido: number;
+  codigo: string;
+  data: string;
+  status: OrderStatus;
+  total: string;
+  criado_em: Date;
+  janela: { id_janela: number; hora_inicio: string; hora_fim: string } | null;
+  itens: Array<{ id_produto: number; nome: string; quantidade: number }>;
+};
+
+// Histórico do aluno. Com `onlyActive`, devolve só os pedidos de hoje ainda em andamento
+// (os mesmos que contam para o limite de 2), do horário de retirada mais próximo ao mais distante.
+export const listOrdersByUser = async (
+  idUsuario: number,
+  options: { onlyActive?: boolean; today: string },
+): Promise<OrderSummary[]> => {
+  const activeFilter = options.onlyActive
+    ? ` AND p.data = ? AND p.status IN (${ACTIVE_STATUSES.map(() => "?").join(",")})`
+    : "";
+  const params = options.onlyActive ? [idUsuario, options.today, ...ACTIVE_STATUSES] : [idUsuario];
+  // ORDER BY e LIMIT são texto fixo (nada vem do cliente).
+  const order = options.onlyActive ? "j.hora_inicio ASC, p.id_pedido ASC" : "p.data DESC, p.id_pedido DESC";
+
+  const [orders] = await db.execute<SummaryRow[]>(
+    `SELECT p.id_pedido, p.codigo, DATE_FORMAT(p.data, '%Y-%m-%d') AS data, p.status, p.total, p.data_criacao,
+            j.id_janela,
+            TIME_FORMAT(j.hora_inicio, '%H:%i:%s') AS hora_inicio,
+            TIME_FORMAT(j.hora_fim, '%H:%i:%s') AS hora_fim
+       FROM pedido AS p
+       LEFT JOIN janela_retirada AS j ON j.id_janela = p.id_janela
+      WHERE p.id_usuario = ?${activeFilter}
+      ORDER BY ${order}
+      LIMIT 50`,
+    params,
+  );
+  if (orders.length === 0) return [];
+
+  const ids = orders.map((o) => o.id_pedido);
+  const [items] = await db.execute<SummaryItemRow[]>(
+    `SELECT i.id_pedido, i.id_produto, pr.nome, i.quantidade
+       FROM item_pedido AS i
+       INNER JOIN produto AS pr ON pr.id_produto = i.id_produto
+      WHERE i.id_pedido IN (${ids.map(() => "?").join(",")})
+      ORDER BY pr.nome`,
+    ids,
+  );
+  const byOrder = new Map<number, OrderSummary["itens"]>();
+  for (const item of items) {
+    const list = byOrder.get(item.id_pedido) ?? [];
+    list.push({ id_produto: item.id_produto, nome: item.nome, quantidade: item.quantidade });
+    byOrder.set(item.id_pedido, list);
+  }
+
+  return orders.map((o) => ({
+    id_pedido: o.id_pedido,
+    codigo: o.codigo,
+    data: o.data,
+    status: o.status,
+    total: o.total,
+    criado_em: o.data_criacao,
+    janela:
+      o.id_janela !== null && o.hora_inicio && o.hora_fim
+        ? { id_janela: o.id_janela, hora_inicio: o.hora_inicio, hora_fim: o.hora_fim }
+        : null,
+    itens: byOrder.get(o.id_pedido) ?? [],
+  }));
+};
+
+export type CancelActor = { idUsuario: number; role: "ALUNO" | "CANTINA" };
+
+type CancelRow = RowDataPacket & { id_pedido: number; id_usuario: number | null; codigo: string; status: OrderStatus };
+type CancelItemRow = RowDataPacket & { id_produto: number; quantidade: number };
+
+// Cancela o pedido e devolve as unidades ao estoque, tudo na mesma transação.
+export const cancelOrder = async (idPedido: number, actor: CancelActor, motivo: string | null): Promise<void> => {
+  const conn = await db.getConnection();
+  try {
+    await conn.beginTransaction();
+
+    // Trava o pedido: dois cancelamentos simultâneos não devolvem o estoque duas vezes.
+    const [rows] = await conn.execute<CancelRow[]>(
+      "SELECT id_pedido, id_usuario, codigo, status FROM pedido WHERE id_pedido = ? FOR UPDATE",
+      [idPedido],
+    );
+    const order = rows[0];
+    // O aluno só enxerga e cancela os próprios pedidos; os de outros respondem 404.
+    if (!order || (actor.role === "ALUNO" && order.id_usuario !== actor.idUsuario)) {
+      throw new AppError(404, "Pedido não encontrado.");
+    }
+
+    const allowed = actor.role === "ALUNO" ? canStudentCancel(order.status) : canStaffCancel(order.status);
+    if (!allowed) {
+      throw new AppError(
+        409,
+        order.status === "CANCELADO"
+          ? "Esse pedido já foi cancelado."
+          : actor.role === "ALUNO"
+            ? "Seu pedido já começou a ser preparado e não pode mais ser cancelado."
+            : "Esse pedido não pode mais ser cancelado.",
+        { status: order.status },
+        "PEDIDO_NAO_CANCELAVEL",
+      );
+    }
+
+    await conn.execute("UPDATE pedido SET status = 'CANCELADO', motivo_cancelamento = ? WHERE id_pedido = ?", [
+      motivo,
+      idPedido,
+    ]);
+    await conn.execute(
+      "INSERT INTO historico_status_pedido (id_pedido, id_usuario, status, motivo) VALUES (?, ?, 'CANCELADO', ?)",
+      [idPedido, actor.idUsuario, motivo],
+    );
+
+    // Devolve o estoque que foi baixado quando o pedido foi confirmado.
+    const [items] = await conn.execute<CancelItemRow[]>(
+      "SELECT id_produto, quantidade FROM item_pedido WHERE id_pedido = ? ORDER BY id_produto",
+      [idPedido],
+    );
+    for (const item of items) {
+      await conn.execute("UPDATE produto SET estoque = estoque + ? WHERE id_produto = ?", [
+        item.quantidade,
+        item.id_produto,
+      ]);
+      await conn.execute(
+        `INSERT INTO movimentacao_estoque (id_produto, id_usuario, id_pedido, tipo, quantidade, motivo)
+         VALUES (?, ?, ?, 'ENTRADA', ?, ?)`,
+        [item.id_produto, actor.idUsuario, idPedido, item.quantidade, `Cancelamento do pedido ${order.codigo}`],
+      );
+    }
+
+    await conn.commit();
+  } catch (error) {
+    await conn.rollback().catch(() => undefined);
+    throw error;
+  } finally {
+    conn.release();
+  }
 };

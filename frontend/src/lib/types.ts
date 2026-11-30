@@ -80,6 +80,18 @@ export type Pedido = {
   historico: Array<{ status: StatusPedido; ocorrido_em: string; motivo: string | null }>;
 };
 
+/** Pedido resumido devolvido por GET /pedidos/meus (histórico e pedidos ativos). */
+export type PedidoResumo = {
+  id_pedido: number;
+  codigo: string;
+  data: string;
+  status: StatusPedido;
+  total: string;
+  criado_em: string;
+  janela: { id_janela: number; hora_inicio: string; hora_fim: string } | null;
+  itens: Array<{ id_produto: number; nome: string; quantidade: number }>;
+};
+
 /** Códigos de erro do backend que as telas tratam de forma especial. */
 export type CodigoErro =
   | "JANELA_LOTADA"
@@ -88,7 +100,9 @@ export type CodigoErro =
   | "ESTOQUE_INSUFICIENTE"
   | "PRODUTO_INDISPONIVEL"
   | "LIMITE_PEDIDOS_ATIVOS"
-  | "LIMITE_DIARIO";
+  | "LIMITE_DIARIO"
+  | "PEDIDO_NAO_CANCELAVEL"
+  | "MOTIVO_OBRIGATORIO";
 
 /** Formato de erro devolvido pelo backend: { erro, codigo?, detalhes? }. */
 export type ApiErrorBody = { erro?: string; codigo?: string; detalhes?: unknown };

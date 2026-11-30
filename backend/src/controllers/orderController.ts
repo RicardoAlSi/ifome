@@ -1,8 +1,14 @@
 import type { Request, Response } from "express";
 import { AppError } from "../lib/http.js";
 import { normalizePerfil, PERFIS } from "../middlewares/requireRole.js";
-import { createOnlineOrder, findOrderById } from "../models/orderModel.js";
-import type { CreateOrderInput } from "../schemas/index.js";
+import {
+  cancelOrder as cancelOrderInDb,
+  createOnlineOrder,
+  findOrderById,
+  listOrdersByUser,
+} from "../models/orderModel.js";
+import { toLocalDate } from "../models/slotRules.js";
+import type { CancelOrderInput, CreateOrderInput, ListMyOrdersQuery } from "../schemas/index.js";
 
 // Dados já validados pelo middleware `validate` (createOrderSchema). O aluno vem do JWT,
 // nunca do corpo; preços e total são calculados no servidor.
@@ -29,7 +35,32 @@ export const getOrder = async (req: Request, res: Response): Promise<void> => {
   res.status(200).json(withoutOwner(order));
 };
 
-const withoutOwner = <T extends { id_usuario: number | null } | null>(order: T) => {
+// Histórico do próprio aluno (o id vem do JWT). ?ativo=true devolve só os pedidos de hoje em andamento.
+export const getMyOrders = async (req: Request, res: Response): Promise<void> => {
+  const auth = req.auth;
+  if (!auth) throw new AppError(401, "Autenticação necessária.");
+  const { ativo } = req.query as unknown as ListMyOrdersQuery;
+
+  res.status(200).json(await listOrdersByUser(auth.sub, { onlyActive: ativo === true, today: toLocalDate(new Date()) }));
+};
+
+// O aluno cancela o próprio pedido enquanto ele está Recebido; a cantina cancela com motivo.
+export const cancelOrder = async (req: Request, res: Response): Promise<void> => {
+  const auth = req.auth;
+  if (!auth) throw new AppError(401, "Autenticação necessária.");
+  const { motivo } = req.body as CancelOrderInput;
+
+  const role = normalizePerfil(auth.perfil) === PERFIS.CANTINA ? "CANTINA" : "ALUNO";
+  if (role === "CANTINA" && !motivo) {
+    throw new AppError(400, "Informe o motivo do cancelamento.", undefined, "MOTIVO_OBRIGATORIO");
+  }
+
+  const id = req.params.id as unknown as number;
+  await cancelOrderInDb(id, { idUsuario: auth.sub, role }, motivo ?? null);
+  res.status(200).json(withoutOwner(await findOrderById(id)));
+};
+
+const withoutOwner =<T extends { id_usuario: number | null } | null>(order: T) => {
   if (!order) return order;
   const { id_usuario: _owner, ...rest } = order;
   return rest;

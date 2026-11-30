@@ -25,6 +25,12 @@ export const formatOrderCode = (prefix: string, sequence: number): string => {
   return `${prefix}-${String(sequence).padStart(3, "0")}`;
 };
 
+/** O aluno só cancela enquanto o pedido está Recebido (README). */
+export const canStudentCancel = (status: OrderStatus): boolean => status === "RECEBIDO";
+
+/** A cantina cancela qualquer pedido ainda ativo, antes da entrega (README). */
+export const canStaffCancel = (status: OrderStatus): boolean => ACTIVE_STATUSES.includes(status);
+
 /** Valor em reais (ex.: "3.50" ou 3.5) para centavos inteiros, evitando erro de ponto flutuante. */
 export const toCents = (value: string | number): number => Math.round(Number(value) * 100);
 
