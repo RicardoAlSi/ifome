@@ -11,34 +11,26 @@ Aplicativo web para organizar o atendimento e a gestão da cantina do IFMA Campu
 
 ## Status do projeto
 
-O repositório está em desenvolvimento. Hoje existem a base do backend em Node/Express + TypeScript, parte do modelo de produto/cardápio, schemas Zod, autenticação inicial e estrutura de rotas da API. Frontend, regras completas de pedidos/janelas e infraestrutura de banco ainda não estão concluídos.
+O fluxo do **aluno** está completo, do login à retirada: cardápio, carrinho, escolha da janela de retirada, pedido com código, acompanhamento, cancelamento e histórico. As telas da **cantina**, da **gestão** e do **painel da TV** ainda não existem (não fazem parte do protótipo), mas a API de mudança de status já está pronta.
 
 ### Implementado
 
-- **Backend base**: pp.ts, server.ts, conexão MySQL (mysql2), tratamento de erro, rota GET /api/health.
-- **Validação**: schemas Zod em ackend/src/schemas/ e middleware alidate.
-- **Autenticação inicial**:
-  - POST /api/auth/login — login por matrícula/senha, validação com bcrypt e retorno de JWT.
-  - GET /api/auth/me — retorna usuário autenticado via Bearer token.
-- **Produtos/cardápio**:
-  - GET /api/produtos — cardápio público (filtro por horário/ativo no model).
-  - GET /api/produtos/admin — listagem administrativa.
-  - GET /api/produtos/:id — detalhe.
-  - POST /api/produtos — cadastro.
-  - PUT /api/produtos/:id e PATCH /api/produtos/:id — atualização.
-  - DELETE /api/produtos/:id — soft delete (tivo = FALSE).
-- **Stubs de rota (501)**: janelas e pedidos já possuem rotas/validação de entrada, mas retornam inda não implementado.
+- **Backend:** Express + TypeScript, MySQL (`mysql2`), validação com Zod, JWT, proteção das rotas por perfil e erros com `codigo` legível por máquina.
+- **Aluno:** login, cardápio com busca e categorias, detalhe do produto, carrinho (com reconferência de estoque), escolha da janela, revisão e confirmação, tela do pedido com linha do tempo (atualiza sozinha), cancelamento, "Meus pedidos", "Repetir pedido", banner de pedido ativo e perfil com tema claro/escuro.
+- **Pedido:** criação em transação (vaga na janela, antecedência de 30 min, limite de 2 pedidos ativos, estoque e código `A-001`), cancelamento com devolução de estoque e avanço de status pela cantina.
+- **Banco:** `schema.sql`, `seed.sql` com dados de teste e `docker-compose.yml`.
+- **Testes:** Vitest no backend (regras de janela, pedido, perfis e schemas) e no frontend (formatadores, carrinho e componentes).
 
-### Em falta / pendente
+### Pendente
 
-- **Infra de banco**: docker-compose.yml, database/seed.sql, dados de teste e alinhamento final entre README/schema/código.
-- **Autorização/RBAC**: proteger rotas por perfil (ALUNO, CANTINA, GESTÃO, BENEFÍCIO).
-- **Janelas de retirada**: model/controller/regras para GET /api/janelas?data=..., vagas, limite por janela e antecedência de 30 min.
-- **Pedidos**: criação, código A-042, histórico, detalhe, cancelamento, transição de status, pedido de balcão, transações de estoque/vagas, limite de 2 pedidos ativos, não retirado.
-- **Estoque/cantina/gestão**: movimentações, avisos de estoque baixo, relatórios, configurações.
-- **Benefício/painel TV**: consulta restrita ao benefício e painel público de chamada.
-- **Frontend**: telas, componentes, integração com API, auth/carrinho/estado.
-- **Testes**: há ackend/tests/schemas.test.ts; faltam testes de regras de negócio (slotRules, orderRules), integração da API e frontend.
+- **Cantina:** telas da fila de pedidos, entrega pelo código, pedido presencial (balcão) e registro de entradas, saídas e perdas de estoque (a rota de movimentação ainda não existe).
+- **Gestão:** relatórios de vendas por produto, dia e horário, e configuração de janelas, limites e estoque mínimo.
+- **Benefício e painel da TV:** consulta restrita ao almoço gratuito e painel público de chamada.
+- **Regras automáticas:** passar a "Não retirado" o pedido pronto não retirado até 30 min após o fim da janela (hoje a cantina faz isso manualmente pela API).
+- **Cadastro de usuários:** os schemas (`usuario.schema.ts`) existem, mas ainda não há controller nem rotas.
+- **SUAP:** login institucional e consulta ao almoço gratuito dependem de autorização do IFMA.
+- **Notificações:** a preferência existe no perfil, mas só há o aviso dentro da tela do pedido (nada de push ou aviso do navegador).
+- **Testes de integração** da API contra o banco e testes de ponta a ponta do fluxo.
 
 ## Problemas levantados
 
@@ -56,10 +48,14 @@ Pedidos e gestão no mesmo ambiente. O IFome organiza o atendimento assim:
 - o aluno vê o cardápio com preço, horário de venda e disponibilidade em tempo real;
 - monta o pedido pelo celular e escolhe uma **janela de retirada** de 15 minutos;
 - cada janela aceita no máximo 30 pedidos, e o pedido precisa ser feito com pelo menos 30 minutos de antecedência;
-- ao confirmar, o pedido recebe um **código** (ex.: A-042), que o aluno usa para acompanhar o preparo e retirar no balcão;
+- ao confirmar, o pedido recebe um **código** (ex.: `A-042`), que o aluno usa para acompanhar o preparo e retirar no balcão;
 - o pagamento continua no balcão, na retirada.
 
 Do lado da cantina, a equipe recebe os pedidos agrupados por janela, sabe quanto preparar e confirma a entrega pelo código. O atendimento presencial continua existindo e usa o mesmo sistema, com o mesmo formato de código.
+
+### SUAP e almoço gratuito
+
+A proposta prevê o login com a conta institucional (SUAP) e a consulta, só pelos responsáveis, ao direito ao almoço gratuito. São duas verificações diferentes e nenhuma das integrações existe ainda: dependem de viabilidade técnica, de autorização do IFMA e das regras do benefício definidas pelo campus. Enquanto isso, o sistema usa login com matrícula e senha e dados de exemplo (a tela de login já tem o visual do SUAP).
 
 ## Perfis de usuário
 
@@ -71,125 +67,80 @@ Do lado da cantina, a equipe recebe os pedidos agrupados por janela, sabe quanto
 | Responsável pelo benefício | Consulta se um aluno tem direito ao almoço gratuito (informação visível só para esse perfil) |
 | Painel de chamada (TV) | Tela pública, sem login, que mostra os códigos "Em preparo" e "Pronto — retire" |
 
+## Regras de negócio
+
+| Regra | Descrição |
+|---|---|
+| Janela de retirada | Cada janela tem 15 minutos e um limite de pedidos (padrão: 30). Ao atingir o limite, aparece como Lotada e não pode ser escolhida. Com 5 vagas ou menos, aparece como "quase lotada". |
+| Antecedência | Pedidos online são aceitos até 30 minutos antes do início da janela (`SLOT_ADVANCE_MINUTES`). Janelas fora do prazo ficam Encerradas e nem aparecem para o aluno. |
+| Código do pedido | Letra + hífen + 3 dígitos (`A-042`). A numeração reinicia todo dia. Pedidos online usam `A`; a letra `B` está reservada ao balcão (decisão provisória). |
+| Status | Recebido → Em preparo → Pronto para retirada → Entregue. O aluno só cancela enquanto está Recebido; a cantina cancela antes da entrega, informando o motivo. |
+| Não retirado | Pedido pronto e não retirado passa a Não retirado (hoje, mudança manual pela cantina). |
+| Estoque | Ao confirmar o pedido, as unidades **saem do estoque** (com movimentação `VENDA`) e **voltam** se o pedido for cancelado. Com estoque zerado o produto vira Esgotado; com estoque igual ou abaixo do mínimo, mostra "Últimas N". |
+| Horário de venda | Um item só aparece no cardápio dentro do seu horário de venda (ex.: café da manhã até 9h30). |
+| Pedidos ativos | Cada aluno pode ter no máximo 2 pedidos ativos (Recebido, Em preparo ou Pronto) no dia. |
+| Preço e total | Sempre calculados no servidor, a partir do banco. O cliente só envia a janela e os itens (id e quantidade). |
+| Privacidade | O painel da TV mostra apenas códigos, nunca nomes. A informação sobre o almoço gratuito só aparece para o responsável pelo benefício. |
+
 ## Tecnologias
 
 | Camada | Tecnologia |
 |---|---|
 | Linguagem | TypeScript (backend e frontend) |
-| Banco de dados | MySQL 8, com tabelas e consultas SQL |
-| Backend | Node.js 20, Express 4 |
-| Acesso ao banco | mysql2/promise |
+| Banco de dados | MySQL 8, com tabelas e consultas SQL escritas à mão (sem ORM) |
+| Backend | Node.js 20+, Express 4 |
+| Acesso ao banco | `mysql2/promise`, consultas parametrizadas e transações |
 | Validação | Zod |
-| Autenticação | JWT (jsonwebtoken) e senha com hash (crypt) |
-| Frontend | Next.js 15, React 19, TailwindCSS 4 |
-| Testes | Vitest |
-
-## Estrutura atual
-
-`	ext
-ifome/
-├── backend/
-│   ├── src/
-│   │   ├── app.ts
-│   │   ├── server.ts
-│   │   ├── controllers/
-│   │   │   ├── notImplementedController.ts
-│   │   │   ├── productController.ts
-│   │   │   └── usuarioController.ts
-│   │   ├── lib/
-│   │   │   ├── db.ts
-│   │   │   └── http.ts
-│   │   ├── middlewares/
-│   │   │   ├── auth.ts
-│   │   │   ├── errorHandler.ts
-│   │   │   └── validate.ts
-│   │   ├── models/
-│   │   │   ├── productAvailability.ts
-│   │   │   ├── productModel.ts
-│   │   │   └── usuarioModel.ts
-│   │   ├── routes/
-│   │   │   ├── authRoutes.ts
-│   │   │   ├── index.ts
-│   │   │   ├── orderRoutes.ts
-│   │   │   ├── productRoutes.ts
-│   │   │   └── slotRoutes.ts
-│   │   └── schemas/
-│   └── tests/
-├── database/
-│   └── schema.sql
-├── docs/
-│   └── prototipos/
-└── frontend/
-    └── src/app/   # scaffold inicial
-`
-
-## Banco de dados
-
-O script atual está em database/schema.sql. Ele define tabelas como perfil, usuario, categoria, produto, janela_retirada, pedido, item_pedido, movimentacao_estoque, historico_status_pedido, 
-esponsavel_beneficio e eneficio_aluno.
-
-> Observação: o README anterior descrevia nomes de tabelas simplificados; o schema atual é a referência de implementação. Ainda falta publicar database/seed.sql e alinhar completamente documentação, regras de negócio e código.
-
-## Rotas da API
-
-### Implementadas
-
-| Método | Rota | Status | Descrição |
-|---|---|---|---|
-| GET | /api/health | OK | Healthcheck da API |
-| POST | /api/auth/login | OK | Login com matrícula e senha; retorna JWT e usuário |
-| GET | /api/auth/me | OK | Dados do usuário autenticado (Bearer token) |
-| GET | /api/produtos | OK | Cardápio público, com filtro opcional ?categoriaId= |
-| GET | /api/produtos/admin | OK | Listagem administrativa de produtos |
-| GET | /api/produtos/:id | OK | Detalhe do produto |
-| POST | /api/produtos | OK | Cadastra produto |
-| PUT | /api/produtos/:id | OK | Atualiza produto completo |
-| PATCH | /api/produtos/:id | OK | Atualiza campos do produto |
-| DELETE | /api/produtos/:id | OK | Desativa produto (soft delete) |
-
-### Planejadas / stub (501)
-
-| Método | Rota | Descrição planejada |
-|---|---|---|
-| GET | /api/janelas?data=AAAA-MM-DD | Janelas do dia com vagas restantes |
-| POST | /api/pedidos | Cria pedido e devolve código |
-| GET | /api/pedidos/meus | Histórico do aluno |
-| GET | /api/pedidos/:id | Status/detalhe do pedido |
-| PATCH | /api/pedidos/:id/cancelar | Cancela pedido Recebido |
-| PATCH | /api/pedidos/:id/status | Avança status do pedido (cantina) |
+| Autenticação | JWT (`jsonwebtoken`) e senha com hash (`bcrypt`) |
+| Frontend | Next.js 15, React 19, TailwindCSS 4, SWR, Lucide |
+| Testes | Vitest (backend e frontend) e Testing Library |
 
 ## Como rodar
 
 ### Pré-requisitos
 
-- Node.js 20+
-- MySQL 8
+- Node.js 20 ou mais novo
+- Docker (ou um MySQL 8 instalado)
 
 ### 1. Banco de dados
 
-Crie o banco e aplique o schema atual:
+```bash
+docker compose up -d
+```
 
-`ash
-mysql -u root -p -e "CREATE DATABASE IF NOT EXISTS ifome CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
-mysql -u root -p ifome < database/schema.sql
-`
+Na primeira subida, o MySQL cria o banco e carrega `database/schema.sql` e `database/seed.sql` sozinho. Se a porta 3306 já estiver ocupada, use outra porta:
 
-> Ainda não há docker-compose.yml nem database/seed.sql neste repositório. O seed e os usuários de teste precisam ser adicionados.
+```bash
+MYSQL_PORT=3307 docker compose up -d
+```
 
-### 2. Backend
+e ajuste `DB_PORT=3307` no `backend/.env`. Para recomeçar do zero (apaga os dados de teste):
 
-`ash
+```bash
+docker compose down -v && docker compose up -d
+```
+
+> Não use `--remove-orphans`: ele apaga containers de outros projetos que compartilhem o nome do projeto do Compose.
+
+Sem Docker, rode os scripts em um MySQL instalado (o `seed.sql` já define o UTF-8 da conexão):
+
+```bash
+mysql -u root -p < database/schema.sql
+mysql -u root -p < database/seed.sql
+```
+
+### 2. Backend (http://localhost:3333/api)
+
+```bash
 cd backend
 cp .env.example .env
 npm install
 npm run dev
-`
+```
 
-API padrão: http://localhost:3333/api
+Variáveis do `backend/.env`:
 
-Variáveis de ambiente (ackend/.env.example):
-
-`env
+```env
 PORT=3333
 DB_HOST=localhost
 DB_PORT=3306
@@ -197,32 +148,137 @@ DB_USER=root
 DB_PASSWORD=root
 DB_NAME=ifome
 JWT_SECRET=troque-este-valor
-`
+# Opcional: minutos de antecedência para pedir (padrão 30). Use 0 para testar fora do horário do intervalo.
+# SLOT_ADVANCE_MINUTES=30
+```
 
-### 3. Frontend
+O servidor usa o fuso `America/Sao_Paulo` (as janelas são horários de relógio do campus).
 
-O frontend ainda está em scaffold inicial.
+### 3. Frontend (http://localhost:3000)
 
-`ash
+```bash
 cd frontend
+cp .env.local.example .env.local
 npm install
 npm run dev
-`
+```
 
-## Testes
+O navegador chama `/api/...` no próprio Next, que repassa ao backend (`BACKEND_URL`, padrão `http://localhost:3333`). Assim não há CORS.
 
-`ash
-cd backend
-npm test
-`
+### Usuários de teste
 
-Atualmente existe cobertura inicial para schemas Zod. As regras de janela, pedido, concorrência e integração da API ainda precisam ser implementadas/testadas.
+Criados pelo `seed.sql`. A senha de todos é `123456`.
+
+| Perfil | Matrícula | Nome |
+|---|---|---|
+| Aluno | `20251INF0123` | Ana Beatriz Sousa |
+| Cantina | `cantina` | Equipe da Cantina |
+| Gestão | `gestao` | Gestão do Campus |
+
+Como ainda não há tela da cantina, para avançar um pedido use a API com o usuário `cantina`:
+
+```bash
+# 1) pegar o token
+curl -s -X POST localhost:3333/api/auth/login -H 'Content-Type: application/json' \
+  -d '{"matricula":"cantina","senha":"123456"}'
+
+# 2) avançar o pedido 1 para "Em preparo" (depois PRONTO, ENTREGUE)
+curl -s -X PATCH localhost:3333/api/pedidos/1/status \
+  -H "Authorization: Bearer <token>" -H 'Content-Type: application/json' \
+  -d '{"status":"EM_PREPARO"}'
+```
+
+A tela do pedido do aluno atualiza sozinha a cada 10 segundos.
+
+### Testes
+
+```bash
+cd backend && npm test      # regras de janela, pedido, perfis e schemas
+cd frontend && npm test     # formatadores, carrinho e componentes
+```
+
+## Estrutura de pastas
+
+```text
+ifome/
+├── docker-compose.yml           MySQL de desenvolvimento
+├── database/
+│   ├── schema.sql               tabelas
+│   └── seed.sql                 perfis, usuários, categorias, produtos e janelas de exemplo
+├── backend/
+│   ├── src/
+│   │   ├── app.ts, server.ts    configuração do Express e inicialização
+│   │   ├── routes/              rotas da API
+│   │   ├── controllers/         recebem a requisição e devolvem JSON
+│   │   ├── models/              consultas SQL, transações e regras (slotRules, orderRules)
+│   │   ├── schemas/             validação Zod de entrada
+│   │   ├── middlewares/         auth (JWT), requireRole, validate e erros
+│   │   └── lib/                 conexão com o banco e AppError
+│   └── tests/
+├── frontend/
+│   ├── src/
+│   │   ├── app/                 telas (login, (app)/(tabs)/cardapio|pedidos|perfil, produto, carrinho, horario, revisao)
+│   │   ├── components/          Button, Card, Alert, badges, QuantityStepper, BottomNav…
+│   │   └── lib/                 api, auth, cart, formatadores, tipos
+│   └── tests/
+└── docs/prototipos/             imagens das telas do protótipo
+```
+
+## Banco de dados
+
+O `database/schema.sql` é a referência. Tabelas: `perfil`, `usuario`, `categoria`, `produto`, `janela_retirada`, `pedido`, `item_pedido`, `movimentacao_estoque`, `historico_status_pedido`, `responsavel_beneficio` e `beneficio_aluno`.
+
+Todas as consultas usam parâmetros (`?`), o que evita SQL injection. A criação e o cancelamento de pedidos rodam em transação, com as linhas do aluno, da janela e dos produtos travadas (`FOR UPDATE`): dois alunos não pegam a última vaga nem a última unidade.
+
+## Rotas da API
+
+Todas começam em `/api`. Erros vêm como `{ "erro": "...", "codigo": "..." }`; o `codigo` (ex.: `JANELA_LOTADA`, `ESTOQUE_INSUFICIENTE`, `LIMITE_PEDIDOS_ATIVOS`) é o que o frontend usa para decidir o que mostrar.
+
+| Método | Rota | Quem usa | O que faz |
+|---|---|---|---|
+| GET | `/health` | Todos | Healthcheck |
+| POST | `/auth/login` | Todos | Entra com matrícula e senha; devolve token e usuário |
+| GET | `/auth/me` | Logado | Dados do usuário logado |
+| GET | `/produtos` | Público | Cardápio do momento (ativos e dentro do horário), filtro `?categoriaId=` |
+| GET | `/produtos/:id` | Logado | Detalhe do produto |
+| GET | `/produtos/admin` | Cantina, Gestão | Todos os produtos |
+| POST, PUT, PATCH, DELETE | `/produtos[/:id]` | Cantina, Gestão | Cadastra, atualiza e desativa produtos |
+| GET | `/janelas?data=AAAA-MM-DD` | Logado | Janelas do dia com vagas, estado e se podem ser escolhidas |
+| POST | `/pedidos` | Aluno | Cria o pedido (`id_janela` e `itens`) e devolve o código |
+| GET | `/pedidos/meus` | Aluno | Histórico; `?ativo=true` só os de hoje em andamento |
+| GET | `/pedidos/:id` | Logado | Detalhe com itens e linha do tempo (o aluno só vê os próprios) |
+| PATCH | `/pedidos/:id/cancelar` | Aluno, Cantina | Cancela e devolve o estoque (aluno: só se Recebido; cantina: com `motivo`) |
+| PATCH | `/pedidos/:id/status` | Cantina | Avança o status (Em preparo → Pronto → Entregue ou Não retirado) |
+
+## Telas do aluno
+
+| Tela | Rota |
+|---|---|
+| Login | `/login` |
+| Cardápio | `/cardapio` |
+| Detalhe do produto | `/produto/:id` |
+| Carrinho | `/carrinho` |
+| Escolher horário | `/horario` |
+| Revisar e confirmar | `/revisao` |
+| Acompanhamento do pedido | `/pedidos/:id` |
+| Meus pedidos | `/pedidos` |
+| Perfil | `/perfil` |
+
+## Decisões e limites
+
+- O login usa matrícula e senha com usuários de exemplo; o botão "Entrar com SUAP" é só o visual do protótipo.
+- O token JWT (8 h) fica no `localStorage` e vai no cabeçalho `Authorization: Bearer`. Uma alternativa mais segura seria cookie `httpOnly`.
+- O pagamento é no balcão; o pagamento online depende de definição posterior.
+- O estoque é controlado por produto e baixa ao confirmar o pedido. O controle por ingredientes ainda precisa ser definido com a cantina.
+- "Balcão 2 · Cantina" (local de retirada) e o horário de funcionamento (7h às 21h) são constantes no frontend (`src/lib/config.ts`).
+- Preferências do perfil (tema e notificações) ficam no navegador.
+- Ainda falta definir com o IFMA quem administra os acessos dos perfis e a regra da letra do código do balcão.
 
 ## Protótipos
 
 Protótipo no Figma: https://www.figma.com/design/6u097k9q7Z71OI1Pd6Kexl/IFome---Prot%C3%B3tipo
 
-As imagens das telas estão em docs/prototipos/.
+As imagens das telas (9 telas e seus estados) estão em `docs/prototipos/`.
 
 ## Integrantes
 

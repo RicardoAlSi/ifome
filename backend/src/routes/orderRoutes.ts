@@ -1,6 +1,11 @@
 ﻿import { Router } from "express";
-import { notImplemented } from "../controllers/notImplementedController.js";
-import { cancelOrder, createOrder, getMyOrders, getOrder } from "../controllers/orderController.js";
+import {
+  cancelOrder,
+  createOrder,
+  getMyOrders,
+  getOrder,
+  updateOrderStatus,
+} from "../controllers/orderController.js";
 import { asyncHandler } from "../lib/http.js";
 import { requireAuth } from "../middlewares/auth.js";
 import { PERFIS, requireRole } from "../middlewares/requireRole.js";
@@ -38,7 +43,7 @@ router.patch(
   "/:id/status",
   requireRole(PERFIS.CANTINA),
   validate({ params: idParams, body: updateOrderStatusSchema }),
-  asyncHandler(notImplemented("Atualização de status do pedido")),
+  asyncHandler(updateOrderStatus),
 );
 
 export default router;

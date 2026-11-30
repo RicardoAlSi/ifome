@@ -2,13 +2,19 @@ import type { Request, Response } from "express";
 import { AppError } from "../lib/http.js";
 import { normalizePerfil, PERFIS } from "../middlewares/requireRole.js";
 import {
+  advanceOrderStatus,
   cancelOrder as cancelOrderInDb,
   createOnlineOrder,
   findOrderById,
   listOrdersByUser,
 } from "../models/orderModel.js";
 import { toLocalDate } from "../models/slotRules.js";
-import type { CancelOrderInput, CreateOrderInput, ListMyOrdersQuery } from "../schemas/index.js";
+import type {
+  CancelOrderInput,
+  CreateOrderInput,
+  ListMyOrdersQuery,
+  UpdateOrderStatusInput,
+} from "../schemas/index.js";
 
 // Dados já validados pelo middleware `validate` (createOrderSchema). O aluno vem do JWT,
 // nunca do corpo; preços e total são calculados no servidor.
@@ -60,7 +66,23 @@ export const cancelOrder = async (req: Request, res: Response): Promise<void> =>
   res.status(200).json(withoutOwner(await findOrderById(id)));
 };
 
-const withoutOwner =<T extends { id_usuario: number | null } | null>(order: T) => {
+// Rota da cantina: avança o status. "CANCELADO" passa pelo cancelamento, que devolve o estoque
+// (o schema já exige o motivo nesse caso).
+export const updateOrderStatus = async (req: Request, res: Response): Promise<void> => {
+  const auth = req.auth;
+  if (!auth) throw new AppError(401, "Autenticação necessária.");
+  const { status, motivo } = req.body as UpdateOrderStatusInput;
+  const id = req.params.id as unknown as number;
+
+  if (status === "CANCELADO") {
+    await cancelOrderInDb(id, { idUsuario: auth.sub, role: "CANTINA" }, motivo ?? null);
+  } else {
+    await advanceOrderStatus(id, auth.sub, status, motivo ?? null);
+  }
+  res.status(200).json(withoutOwner(await findOrderById(id)));
+};
+
+const withoutOwner = <T extends { id_usuario: number | null } | null>(order: T) => {
   if (!order) return order;
   const { id_usuario: _owner, ...rest } = order;
   return rest;

@@ -25,6 +25,20 @@ export const formatOrderCode = (prefix: string, sequence: number): string => {
   return `${prefix}-${String(sequence).padStart(3, "0")}`;
 };
 
+/**
+ * Avanços de status feitos pela cantina: Recebido → Em preparo → Pronto → Entregue.
+ * Um pedido Pronto que ninguém retira passa a Não retirado. Cancelar é outro caminho
+ * (devolve o estoque) e por isso não aparece aqui.
+ */
+const NEXT_STATUS: Partial<Record<OrderStatus, OrderStatus[]>> = {
+  RECEBIDO: ["EM_PREPARO"],
+  EM_PREPARO: ["PRONTO"],
+  PRONTO: ["ENTREGUE", "NAO_RETIRADO"],
+};
+
+export const canTransition = (from: OrderStatus, to: OrderStatus): boolean =>
+  NEXT_STATUS[from]?.includes(to) ?? false;
+
 /** O aluno só cancela enquanto o pedido está Recebido (README). */
 export const canStudentCancel = (status: OrderStatus): boolean => status === "RECEBIDO";
 

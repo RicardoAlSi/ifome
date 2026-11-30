@@ -8,6 +8,7 @@ import {
   MAX_DAILY_SEQUENCE,
   canStaffCancel,
   canStudentCancel,
+  canTransition,
   centsToDecimal,
   computeTotalCents,
   formatOrderCode,
@@ -428,6 +429,49 @@ export const cancelOrder = async (idPedido: number, actor: CancelActor, motivo: 
       );
     }
 
+    await conn.commit();
+  } catch (error) {
+    await conn.rollback().catch(() => undefined);
+    throw error;
+  } finally {
+    conn.release();
+  }
+};
+
+type StatusRow = RowDataPacket & { id_pedido: number; status: OrderStatus };
+
+// A cantina avança o pedido na fila (Em preparo, Pronto, Entregue ou Não retirado).
+export const advanceOrderStatus = async (
+  idPedido: number,
+  idUsuario: number,
+  to: OrderStatus,
+  motivo: string | null,
+): Promise<void> => {
+  const conn = await db.getConnection();
+  try {
+    await conn.beginTransaction();
+    // Trava o pedido: dois cliques seguidos não pulam etapas nem duplicam o histórico.
+    const [rows] = await conn.execute<StatusRow[]>(
+      "SELECT id_pedido, status FROM pedido WHERE id_pedido = ? FOR UPDATE",
+      [idPedido],
+    );
+    const order = rows[0];
+    if (!order) throw new AppError(404, "Pedido não encontrado.");
+
+    if (!canTransition(order.status, to)) {
+      throw new AppError(
+        409,
+        `Não dá para ir de "${order.status}" para "${to}".`,
+        { de: order.status, para: to },
+        "TRANSICAO_INVALIDA",
+      );
+    }
+
+    await conn.execute("UPDATE pedido SET status = ? WHERE id_pedido = ?", [to, idPedido]);
+    await conn.execute(
+      "INSERT INTO historico_status_pedido (id_pedido, id_usuario, status, motivo) VALUES (?, ?, ?, ?)",
+      [idPedido, idUsuario, to, motivo],
+    );
     await conn.commit();
   } catch (error) {
     await conn.rollback().catch(() => undefined);
