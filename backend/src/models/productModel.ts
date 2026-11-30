@@ -1,0 +1,140 @@
+import type { ResultSetHeader, RowDataPacket } from "mysql2";
+import { db } from "../lib/db.js";
+import { getProductAvailability } from "./productAvailability.js";
+
+export type ProductAvailability = ReturnType<typeof getProductAvailability>;
+
+export type ProductData = {
+  id_categoria: number;
+  nome: string;
+  descricao: string | null;
+  preco: number;
+  foto: string | null;
+  horario_inicio: string | null;
+  horario_fim: string | null;
+  estoque: number;
+  estoque_minimo: number | null;
+  ativo: boolean;
+};
+
+type ProductRow = RowDataPacket & {
+  id_produto: number;
+  id_categoria: number;
+  categoria: string;
+  nome: string;
+  descricao: string | null;
+  preco: string;
+  foto: string | null;
+  horario_inicio: string | null;
+  horario_fim: string | null;
+  estoque: number;
+  estoque_minimo: number | null;
+  ativo: boolean | number;
+};
+
+export type Product = {
+  id_produto: number;
+  id_categoria: number;
+  categoria: string;
+  nome: string;
+  descricao: string | null;
+  preco: string;
+  foto: string | null;
+  horario_inicio: string | null;
+  horario_fim: string | null;
+  estoque: number;
+  estoque_minimo: number | null;
+  ativo: boolean;
+  disponibilidade: ProductAvailability;
+};
+
+// Consulta base compartilhada pelos métodos de leitura para sempre devolver a categoria junto do produto.
+const SELECT_PRODUCT = `
+  SELECT
+    p.id_produto,
+    p.id_categoria,
+    c.nome AS categoria,
+    p.nome,
+    p.descricao,
+    p.preco,
+    p.foto,
+    TIME_FORMAT(p.horario_inicio, '%H:%i:%s') AS horario_inicio,
+    TIME_FORMAT(p.horario_fim, '%H:%i:%s') AS horario_fim,
+    p.estoque,
+    p.estoque_minimo,
+    p.ativo
+  FROM produto AS p
+  INNER JOIN categoria AS c ON c.id_categoria = p.id_categoria`;
+
+// Converte o tipo booleano do MySQL e calcula o rótulo de estoque enviado pela API.
+const toProduct = (row: ProductRow): Product => ({
+  ...row,
+  ativo: Boolean(row.ativo),
+  disponibilidade: getProductAvailability(row.estoque, row.estoque_minimo),
+});
+
+export const listProducts = async (categoryId?: number): Promise<Product[]> => {
+  // O filtro opcional é parametrizado; nenhum dado recebido do usuário é concatenado no SQL.
+  const categoryFilter = categoryId === undefined ? "" : " WHERE p.id_categoria = ?";
+  const values = categoryId === undefined ? [] : [categoryId];
+  const [rows] = await db.execute<ProductRow[]>(
+    `${SELECT_PRODUCT}${categoryFilter} ORDER BY c.nome, p.nome`,
+    values,
+  );
+  return rows.map(toProduct);
+};
+
+export const findProductById = async (id: number): Promise<Product | null> => {
+  // Retorna null quando o ID não existe, permitindo ao Controller responder com 404.
+  const [rows] = await db.execute<ProductRow[]>(
+    `${SELECT_PRODUCT} WHERE p.id_produto = ? LIMIT 1`,
+    [id],
+  );
+  return rows[0] ? toProduct(rows[0]) : null;
+};
+
+export const listMenuProducts = async (categoryId?: number): Promise<Product[]> => {
+  // Leitura do cardápio: considera apenas produto/categoria ativos e respeita o horário atual.
+  const categoryFilter = categoryId === undefined ? "" : " AND p.id_categoria = ?";
+  const values = categoryId === undefined ? [] : [categoryId];
+  const [rows] = await db.execute<ProductRow[]>(
+    `${SELECT_PRODUCT}
+     WHERE p.ativo = TRUE
+       AND c.ativa = TRUE
+       AND (
+         (p.horario_inicio IS NULL AND p.horario_fim IS NULL)
+         OR (
+           p.horario_inicio IS NOT NULL
+           AND p.horario_fim IS NOT NULL
+           AND CURTIME() >= p.horario_inicio
+           AND CURTIME() < p.horario_fim
+         )
+       )${categoryFilter}
+     ORDER BY c.nome, p.nome`,
+    values,
+  );
+  return rows.map(toProduct);
+};
+
+export const createProduct = async (product: ProductData): Promise<number> => {
+  // Usa placeholders para evitar concatenar valores no SQL; devolve o ID gerado pelo MySQL.
+  const [result] = await db.execute<ResultSetHeader>(
+    `INSERT INTO produto (
+      id_categoria, nome, descricao, preco, foto,
+      horario_inicio, horario_fim, estoque, estoque_minimo, ativo
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      product.id_categoria,
+      product.nome,
+      product.descricao,
+      product.preco,
+      product.foto,
+      product.horario_inicio,
+      product.horario_fim,
+      product.estoque,
+      product.estoque_minimo,
+      product.ativo,
+    ],
+  );
+  return result.insertId;
+};
