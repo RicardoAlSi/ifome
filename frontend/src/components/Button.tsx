@@ -13,7 +13,7 @@ type ButtonProps = React.ButtonHTMLAttributes<HTMLButtonElement> & {
 };
 
 const variants: Record<Variant, string> = {
-  primary: "bg-acao text-white hover:bg-ifma-verde-escuro",
+  primary: "bg-acao text-white hover:brightness-90",
   secondary: "border border-tinta-suave/50 bg-superficie text-tinta hover:bg-neutro",
   danger: "bg-ifma-vermelho text-white hover:bg-red-700",
   ghost: "bg-transparent text-ifma-azul hover:bg-azul-claro",

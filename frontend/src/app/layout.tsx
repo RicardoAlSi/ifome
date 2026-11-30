@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { IBM_Plex_Mono, Lexend } from "next/font/google";
 import { AuthProvider } from "@/lib/auth";
+import { ThemeApplier } from "@/lib/preferences";
 import "./globals.css";
 
 const lexend = Lexend({ subsets: ["latin"], variable: "--font-lexend" });
@@ -24,6 +25,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="pt-BR" className={`${lexend.variable} ${plexMono.variable}`}>
       <body>
+        <ThemeApplier />
         <AuthProvider>{children}</AuthProvider>
       </body>
     </html>

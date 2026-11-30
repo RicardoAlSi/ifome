@@ -1,0 +1,22 @@
+# MySQL para desenvolvimento. Na primeira subida, cria o banco com database/schema.sql
+# e database/seed.sql (executados em ordem alfabetica pela imagem oficial).
+# Para recomecar do zero: docker compose down -v && docker compose up -d
+services:
+  mysql:
+    image: mysql:8
+    container_name: ifome-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      TZ: America/Sao_Paulo
+    # O cardapio filtra por CURTIME(); o fuso precisa ser o do campus.
+    command: ["--default-time-zone=-03:00", "--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci"]
+    ports:
+      # Porta do host configuravel: se a 3306 estiver ocupada, use MYSQL_PORT=3307 (e DB_PORT=3307 no backend/.env).
+      - "${MYSQL_PORT:-3306}:3306"
+    volumes:
+      - ifome-mysql-data:/var/lib/mysql
+      - ./database:/docker-entrypoint-initdb.d:ro
+
+volumes:
+  ifome-mysql-data:

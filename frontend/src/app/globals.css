@@ -29,6 +29,26 @@
   --font-mono: var(--font-plex-mono), ui-monospace, monospace;
 }
 
+/* Tema escuro: as cores são variáveis CSS, então basta redefini-las quando <html> tem .dark. */
+.dark {
+  --color-fundo: #0f1a13;
+  --color-superficie: #17251c;
+  --color-tinta: #eef4ee;
+  --color-tinta-suave: #a9b8ad;
+  --color-borda: #2c3f32;
+  --color-neutro: #0a120d;
+  --color-acao: #2f9e41;
+  --color-verde-claro: #1c3a25;
+  --color-azul-claro: #1c2b4d;
+  --color-amarelo-claro: #3d3210;
+  --color-amarelo-texto: #f5c84a;
+  --color-vermelho-claro: #43191b;
+  --color-ifma-azul: #8fb0f2;
+  --color-ifma-verde-escuro: #6fd083;
+  --color-ifma-vermelho: #ff7f83;
+  color-scheme: dark;
+}
+
 html {
   @apply bg-neutro;
 }
