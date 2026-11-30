@@ -3,11 +3,14 @@
 export class AppError extends Error {
   status: number;
   details?: unknown;
+  /** Código de máquina para o front decidir o que mostrar (ex.: JANELA_LOTADA). */
+  codigo?: string;
 
-  constructor(status: number, message: string, details?: unknown) {
+  constructor(status: number, message: string, details?: unknown, codigo?: string) {
     super(message);
     this.status = status;
     this.details = details;
+    this.codigo = codigo;
   }
 }
 

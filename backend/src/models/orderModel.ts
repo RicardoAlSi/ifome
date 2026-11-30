@@ -1,0 +1,283 @@
+import type { PoolConnection, ResultSetHeader, RowDataPacket } from "mysql2/promise";
+import { db } from "../lib/db.js";
+import { AppError } from "../lib/http.js";
+import {
+  ACTIVE_STATUSES,
+  CODE_PREFIX,
+  MAX_ACTIVE_ORDERS,
+  MAX_DAILY_SEQUENCE,
+  centsToDecimal,
+  computeTotalCents,
+  formatOrderCode,
+  type OrderStatus,
+} from "./orderRules.js";
+import { isWithinAdvance, toLocalDate } from "./slotRules.js";
+
+export type NewOnlineOrder = {
+  idUsuario: number;
+  idJanela: number;
+  itens: Array<{ id_produto: number; quantidade: number }>;
+};
+
+type CountRow = RowDataPacket & { total: number };
+type SlotLockRow = RowDataPacket & {
+  id_janela: number;
+  hora_inicio: string;
+  hora_fim: string;
+  limite_pedidos: number;
+};
+type ProductLockRow = RowDataPacket & {
+  id_produto: number;
+  nome: string;
+  preco: string;
+  estoque: number;
+  vendavel: number;
+};
+type LastCodeRow = RowDataPacket & { ultimo: number };
+
+const isRetryable = (error: unknown): boolean =>
+  typeof error === "object" &&
+  error !== null &&
+  "code" in error &&
+  (error.code === "ER_DUP_ENTRY" || error.code === "ER_LOCK_DEADLOCK");
+
+// Cria o pedido online inteiro numa transação: vaga na janela, estoque, código, itens e histórico.
+// Duas pessoas pedindo ao mesmo tempo não pegam a última vaga nem a última unidade:
+// as linhas do aluno, da janela e dos produtos ficam travadas (FOR UPDATE) até o COMMIT.
+const attemptCreate = async (conn: PoolConnection, input: NewOnlineOrder, now: Date): Promise<number> => {
+  const today = toLocalDate(now);
+  await conn.beginTransaction();
+
+  // 1) Trava o aluno: impede dois pedidos simultâneos furarem o limite de pedidos ativos.
+  await conn.execute("SELECT id_usuario FROM usuario WHERE id_usuario = ? FOR UPDATE", [input.idUsuario]);
+
+  // 2) Trava a janela e confere antecedência e vagas.
+  const [slots] = await conn.execute<SlotLockRow[]>(
+    `SELECT id_janela,
+            TIME_FORMAT(hora_inicio, '%H:%i:%s') AS hora_inicio,
+            TIME_FORMAT(hora_fim, '%H:%i:%s') AS hora_fim,
+            limite_pedidos
+       FROM janela_retirada WHERE id_janela = ? AND ativa = TRUE FOR UPDATE`,
+    [input.idJanela],
+  );
+  const slot = slots[0];
+  if (!slot) throw new AppError(404, "Janela de retirada não encontrada.", undefined, "JANELA_NAO_ENCONTRADA");
+
+  if (!isWithinAdvance(today, slot.hora_inicio, now)) {
+    throw new AppError(409, "Esse horário não aceita mais pedidos. Escolha outro.", undefined, "FORA_DA_ANTECEDENCIA");
+  }
+
+  const [occupied] = await conn.execute<CountRow[]>(
+    "SELECT COUNT(*) AS total FROM pedido WHERE id_janela = ? AND data = ? AND status <> 'CANCELADO'",
+    [slot.id_janela, today],
+  );
+  if (occupied[0].total >= slot.limite_pedidos) {
+    throw new AppError(409, "Esse horário lotou. Escolha outro.", undefined, "JANELA_LOTADA");
+  }
+
+  // 3) Limite de pedidos ativos por aluno.
+  const statusList = ACTIVE_STATUSES.map(() => "?").join(",");
+  const [active] = await conn.execute<CountRow[]>(
+    `SELECT COUNT(*) AS total FROM pedido WHERE id_usuario = ? AND data = ? AND status IN (${statusList})`,
+    [input.idUsuario, today, ...ACTIVE_STATUSES],
+  );
+  if (active[0].total >= MAX_ACTIVE_ORDERS) {
+    throw new AppError(
+      409,
+      `Você já tem ${MAX_ACTIVE_ORDERS} pedidos ativos. Retire um para fazer outro.`,
+      undefined,
+      "LIMITE_PEDIDOS_ATIVOS",
+    );
+  }
+
+  // 4) Trava os produtos (em ordem de id, para evitar deadlock) e valida venda e estoque.
+  const wanted = [...input.itens].sort((a, b) => a.id_produto - b.id_produto);
+  const placeholders = wanted.map(() => "?").join(",");
+  const [products] = await conn.execute<ProductLockRow[]>(
+    `SELECT p.id_produto, p.nome, p.preco, p.estoque,
+            (p.ativo = TRUE AND c.ativa = TRUE AND (
+               p.horario_inicio IS NULL
+               OR (CURTIME() >= p.horario_inicio AND CURTIME() < p.horario_fim)
+            )) AS vendavel
+       FROM produto AS p
+       INNER JOIN categoria AS c ON c.id_categoria = p.id_categoria
+      WHERE p.id_produto IN (${placeholders})
+      ORDER BY p.id_produto
+        FOR UPDATE`,
+    wanted.map((i) => i.id_produto),
+  );
+  const byId = new Map(products.map((p) => [p.id_produto, p]));
+
+  const priced = wanted.map((item) => {
+    const product = byId.get(item.id_produto);
+    if (!product || !product.vendavel) {
+      throw new AppError(
+        409,
+        `${product?.nome ?? "Um item"} não está disponível agora.`,
+        { id_produto: item.id_produto, nome: product?.nome ?? null },
+        "PRODUTO_INDISPONIVEL",
+      );
+    }
+    if (product.estoque < item.quantidade) {
+      throw new AppError(
+        409,
+        product.estoque === 0 ? `${product.nome} esgotou.` : `Restam ${product.estoque} de ${product.nome}.`,
+        { id_produto: product.id_produto, nome: product.nome, disponivel: product.estoque },
+        "ESTOQUE_INSUFICIENTE",
+      );
+    }
+    // O preço SEMPRE vem do banco; o cliente nunca informa preço nem total.
+    return { ...item, nome: product.nome, unitPrice: product.preco };
+  });
+
+  const totalCents = computeTotalCents(priced.map((p) => ({ unitPrice: p.unitPrice, quantity: p.quantidade })));
+
+  // 5) Código do dia: próxima sequência da letra A. A chave única (data, codigo) garante
+  //    que, se dois pedidos chegarem juntos, um deles falha e é refeito (ver createOnlineOrder).
+  const [last] = await conn.execute<LastCodeRow[]>(
+    `SELECT COALESCE(MAX(CAST(SUBSTRING(codigo, 3) AS UNSIGNED)), 0) AS ultimo
+       FROM pedido WHERE data = ? AND codigo LIKE ?`,
+    [today, `${CODE_PREFIX.ONLINE}-%`],
+  );
+  const sequence = Number(last[0].ultimo) + 1;
+  if (sequence > MAX_DAILY_SEQUENCE) {
+    throw new AppError(409, "O limite de pedidos de hoje foi atingido.", undefined, "LIMITE_DIARIO");
+  }
+  const codigo = formatOrderCode(CODE_PREFIX.ONLINE, sequence);
+
+  // 6) Grava pedido, itens, baixa de estoque, movimentação e histórico.
+  const [inserted] = await conn.execute<ResultSetHeader>(
+    `INSERT INTO pedido (id_usuario, id_janela, codigo, data, origem, status, total, forma_pagamento)
+     VALUES (?, ?, ?, ?, 'ONLINE', 'RECEBIDO', ?, 'NO_BALCAO')`,
+    [input.idUsuario, slot.id_janela, codigo, today, centsToDecimal(totalCents)],
+  );
+  const idPedido = inserted.insertId;
+
+  for (const item of priced) {
+    await conn.execute(
+      "INSERT INTO item_pedido (id_pedido, id_produto, quantidade, preco_unitario) VALUES (?, ?, ?, ?)",
+      [idPedido, item.id_produto, item.quantidade, item.unitPrice],
+    );
+    // Estoque baixa ao confirmar o pedido; volta se ele for cancelado.
+    await conn.execute("UPDATE produto SET estoque = estoque - ? WHERE id_produto = ?", [
+      item.quantidade,
+      item.id_produto,
+    ]);
+    await conn.execute(
+      `INSERT INTO movimentacao_estoque (id_produto, id_usuario, id_pedido, tipo, quantidade, motivo)
+       VALUES (?, ?, ?, 'VENDA', ?, ?)`,
+      [item.id_produto, input.idUsuario, idPedido, item.quantidade, `Pedido ${codigo}`],
+    );
+  }
+
+  await conn.execute(
+    "INSERT INTO historico_status_pedido (id_pedido, id_usuario, status) VALUES (?, ?, 'RECEBIDO')",
+    [idPedido, input.idUsuario],
+  );
+
+  await conn.commit();
+  return idPedido;
+};
+
+export const createOnlineOrder = async (input: NewOnlineOrder, now: Date = new Date()): Promise<number> => {
+  // Refaz a transação inteira em colisão de código ou deadlock (raros, mas possíveis).
+  for (let attempt = 1; ; attempt++) {
+    const conn = await db.getConnection();
+    try {
+      return await attemptCreate(conn, input, now);
+    } catch (error) {
+      await conn.rollback().catch(() => undefined);
+      if (!isRetryable(error) || attempt >= 4) throw error;
+    } finally {
+      conn.release();
+    }
+  }
+};
+
+type OrderRow = RowDataPacket & {
+  id_pedido: number;
+  id_usuario: number | null;
+  codigo: string;
+  data: string;
+  origem: "ONLINE" | "BALCAO";
+  status: OrderStatus;
+  total: string;
+  forma_pagamento: string | null;
+  motivo_cancelamento: string | null;
+  data_criacao: Date;
+  id_janela: number | null;
+  hora_inicio: string | null;
+  hora_fim: string | null;
+};
+type OrderItemRow = RowDataPacket & { id_produto: number; nome: string; quantidade: number; preco_unitario: string };
+type HistoryRow = RowDataPacket & { status: OrderStatus; ocorrido_em: Date; motivo: string | null };
+
+export type OrderDetail = {
+  id_pedido: number;
+  id_usuario: number | null;
+  codigo: string;
+  data: string;
+  origem: "ONLINE" | "BALCAO";
+  status: OrderStatus;
+  total: string;
+  forma_pagamento: string | null;
+  motivo_cancelamento: string | null;
+  criado_em: Date;
+  janela: { id_janela: number; hora_inicio: string; hora_fim: string } | null;
+  itens: Array<{ id_produto: number; nome: string; quantidade: number; preco_unitario: string }>;
+  historico: Array<{ status: OrderStatus; ocorrido_em: Date; motivo: string | null }>;
+};
+
+export const findOrderById = async (id: number): Promise<OrderDetail | null> => {
+  const [orders] = await db.execute<OrderRow[]>(
+    `SELECT p.id_pedido, p.id_usuario, p.codigo,
+            DATE_FORMAT(p.data, '%Y-%m-%d') AS data,
+            p.origem, p.status, p.total, p.forma_pagamento, p.motivo_cancelamento, p.data_criacao,
+            j.id_janela,
+            TIME_FORMAT(j.hora_inicio, '%H:%i:%s') AS hora_inicio,
+            TIME_FORMAT(j.hora_fim, '%H:%i:%s') AS hora_fim
+       FROM pedido AS p
+       LEFT JOIN janela_retirada AS j ON j.id_janela = p.id_janela
+      WHERE p.id_pedido = ? LIMIT 1`,
+    [id],
+  );
+  const order = orders[0];
+  if (!order) return null;
+
+  const [items] = await db.execute<OrderItemRow[]>(
+    `SELECT i.id_produto, pr.nome, i.quantidade, i.preco_unitario
+       FROM item_pedido AS i
+       INNER JOIN produto AS pr ON pr.id_produto = i.id_produto
+      WHERE i.id_pedido = ?
+      ORDER BY pr.nome`,
+    [id],
+  );
+  const [history] = await db.execute<HistoryRow[]>(
+    "SELECT status, ocorrido_em, motivo FROM historico_status_pedido WHERE id_pedido = ? ORDER BY ocorrido_em, id_historico",
+    [id],
+  );
+
+  return {
+    id_pedido: order.id_pedido,
+    id_usuario: order.id_usuario,
+    codigo: order.codigo,
+    data: order.data,
+    origem: order.origem,
+    status: order.status,
+    total: order.total,
+    forma_pagamento: order.forma_pagamento,
+    motivo_cancelamento: order.motivo_cancelamento,
+    criado_em: order.data_criacao,
+    janela:
+      order.id_janela !== null && order.hora_inicio && order.hora_fim
+        ? { id_janela: order.id_janela, hora_inicio: order.hora_inicio, hora_fim: order.hora_fim }
+        : null,
+    itens: items.map(({ id_produto, nome, quantidade, preco_unitario }) => ({
+      id_produto,
+      nome,
+      quantidade,
+      preco_unitario,
+    })),
+    historico: history.map(({ status, ocorrido_em, motivo }) => ({ status, ocorrido_em, motivo })),
+  };
+};

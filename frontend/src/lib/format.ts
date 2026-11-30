@@ -38,6 +38,10 @@ export const toISODate = (date: Date = new Date()): string => {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 };
 
+/** Instante ISO (UTC) -> hora local "09:12", como na linha do tempo do pedido. */
+export const formatClock = (iso: string): string =>
+  new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+
 /** "2025-11-24" -> "24/11" */
 export const formatDayMonth = (isoDate: string): string => {
   const [, month, day] = isoDate.slice(0, 10).split("-");

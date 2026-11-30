@@ -1,4 +1,8 @@
-﻿import "dotenv/config";
+﻿// O fuso precisa ser o do campus ANTES de qualquer uso de Date: janelas e antecedência
+// comparam horários de relógio (ex.: 09:40) com a hora atual.
+process.env.TZ = process.env.TZ ?? "America/Sao_Paulo";
+
+import "dotenv/config";
 import { app } from "./app.js";
 import { db } from "./lib/db.js";
 

@@ -50,5 +50,45 @@ export const STATUS_LABEL: Record<StatusPedido, string> = {
   NAO_RETIRADO: "Não retirado",
 };
 
+export type EstadoJanela = "DISPONIVEL" | "QUASE_LOTADA" | "LOTADA" | "ENCERRADA";
+
+/** Janela de retirada devolvida por GET /janelas?data=. */
+export type Janela = {
+  id_janela: number;
+  hora_inicio: string;
+  hora_fim: string;
+  limite_pedidos: number;
+  ocupadas: number;
+  vagas: number;
+  estado: EstadoJanela;
+  disponivel: boolean;
+};
+
+/** Pedido devolvido por POST /pedidos e GET /pedidos/:id. */
+export type Pedido = {
+  id_pedido: number;
+  codigo: string;
+  data: string;
+  origem: "ONLINE" | "BALCAO";
+  status: StatusPedido;
+  total: string;
+  forma_pagamento: string | null;
+  motivo_cancelamento: string | null;
+  criado_em: string;
+  janela: { id_janela: number; hora_inicio: string; hora_fim: string } | null;
+  itens: Array<{ id_produto: number; nome: string; quantidade: number; preco_unitario: string }>;
+  historico: Array<{ status: StatusPedido; ocorrido_em: string; motivo: string | null }>;
+};
+
+/** Códigos de erro do backend que as telas tratam de forma especial. */
+export type CodigoErro =
+  | "JANELA_LOTADA"
+  | "FORA_DA_ANTECEDENCIA"
+  | "JANELA_NAO_ENCONTRADA"
+  | "ESTOQUE_INSUFICIENTE"
+  | "PRODUTO_INDISPONIVEL"
+  | "LIMITE_PEDIDOS_ATIVOS"
+  | "LIMITE_DIARIO";
+
 /** Formato de erro devolvido pelo backend: { erro, codigo?, detalhes? }. */
 export type ApiErrorBody = { erro?: string; codigo?: string; detalhes?: unknown };

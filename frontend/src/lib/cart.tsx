@@ -14,8 +14,13 @@ export type CartItem = {
   quantidade: number;
 };
 
+/** Janela de retirada escolhida na tela "Escolher horário". */
+export type SelectedSlot = { id_janela: number; hora_inicio: string; hora_fim: string };
+
 type CartContextValue = {
   items: CartItem[];
+  slot: SelectedSlot | null;
+  setSlot: (slot: SelectedSlot | null) => void;
   count: number;
   total: number;
   add: (produto: Produto, quantidade?: number) => void;
@@ -32,21 +37,31 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   const { user } = useAuth();
   const storageKey = `ifome:cart:${user?.id_usuario ?? "anon"}`;
   const [items, setItems] = useState<CartItem[]>([]);
+  const [slot, setSlot] = useState<SelectedSlot | null>(null);
   const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
     try {
       const raw = localStorage.getItem(storageKey);
-      setItems(raw ? (JSON.parse(raw) as CartItem[]) : []);
+      const saved = raw ? JSON.parse(raw) : null;
+      // Formato antigo guardava só a lista de itens.
+      if (Array.isArray(saved)) {
+        setItems(saved as CartItem[]);
+        setSlot(null);
+      } else {
+        setItems((saved?.items as CartItem[]) ?? []);
+        setSlot((saved?.slot as SelectedSlot | null) ?? null);
+      }
     } catch {
       setItems([]);
+      setSlot(null);
     }
     setLoaded(true);
   }, [storageKey]);
 
   useEffect(() => {
-    if (loaded) localStorage.setItem(storageKey, JSON.stringify(items));
-  }, [items, loaded, storageKey]);
+    if (loaded) localStorage.setItem(storageKey, JSON.stringify({ items, slot }));
+  }, [items, slot, loaded, storageKey]);
 
   const add = useCallback((produto: Produto, quantidade = 1) => {
     // Nunca passa do estoque nem do limite por item.
@@ -77,11 +92,17 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     setItems((current) => current.filter((i) => i.id_produto !== idProduto));
   }, []);
 
-  const clear = useCallback(() => setItems([]), []);
+  // Esvazia carrinho e horário escolhido (depois de confirmar o pedido).
+  const clear = useCallback(() => {
+    setItems([]);
+    setSlot(null);
+  }, []);
 
   const value = useMemo<CartContextValue>(
     () => ({
       items,
+      slot,
+      setSlot,
       count: items.reduce((sum, i) => sum + i.quantidade, 0),
       total: items.reduce((sum, i) => sum + i.quantidade * i.preco, 0),
       add,
@@ -90,7 +111,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       clear,
       quantityOf: (id) => items.find((i) => i.id_produto === id)?.quantidade ?? 0,
     }),
-    [items, add, setQuantity, remove, clear],
+    [items, slot, add, setQuantity, remove, clear],
   );
 
   return <CartContext.Provider value={value}>{children}</CartContext.Provider>;
