@@ -9,9 +9,10 @@ import { Input } from "@/components/Input";
 import { Logo } from "@/components/Logo";
 import { ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { homePathFor } from "@/lib/perfil";
 
 export default function LoginPage() {
-  const { status, login } = useAuth();
+  const { status, user, login } = useAuth();
   const router = useRouter();
   const [matricula, setMatricula] = useState("");
   const [senha, setSenha] = useState("");
@@ -19,8 +20,8 @@ export default function LoginPage() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (status === "authenticated") router.replace("/cardapio");
-  }, [status, router]);
+    if (status === "authenticated") router.replace(homePathFor(user));
+  }, [status, user, router]);
 
   const onSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -28,7 +29,7 @@ export default function LoginPage() {
     setError(null);
     try {
       await login(matricula.trim(), senha);
-      router.replace("/cardapio");
+      // AuthProvider atualiza user; o effect acima redireciona pelo perfil.
     } catch (e) {
       // 401 = credenciais erradas ("" usa o texto padrão); outras falhas (rede, servidor) mostram a mensagem real.
       setError(e instanceof ApiError && e.status !== 401 ? e.message : "");

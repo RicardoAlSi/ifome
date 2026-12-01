@@ -2,8 +2,21 @@
 import bcrypt from "bcrypt";
 import jwt from "jsonwebtoken";
 import { AppError } from "../lib/http.js";
-import { findUsuarioById, findUsuarioByMatricula, toUsuarioPublico } from "../models/usuarioModel.js";
-import type { LoginInput } from "../schemas/index.js";
+import {
+  createUsuario as createUsuarioInDb,
+  findUsuarioById,
+  findUsuarioByMatricula,
+  listPerfis as listPerfisInDb,
+  listUsuarios as listUsuariosInDb,
+  toUsuarioPublico,
+  updateUsuario as updateUsuarioInDb,
+} from "../models/usuarioModel.js";
+import type {
+  CreateUsuarioInput,
+  ListUsuariosQuery,
+  LoginInput,
+  PatchUsuarioInput,
+} from "../schemas/index.js";
 
 const signToken = (payload: { sub: number; id_perfil: number; perfil: string }): string => {
   const secret = process.env.JWT_SECRET;
@@ -46,4 +59,43 @@ export const me = async (req: Request, res: Response): Promise<void> => {
   }
 
   res.status(200).json(toUsuarioPublico(usuario));
+};
+
+export const listUsuarios = async (req: Request, res: Response): Promise<void> => {
+  const query = req.query as unknown as ListUsuariosQuery;
+  const usuarios = await listUsuariosInDb(query);
+  res.status(200).json(usuarios);
+};
+
+export const createUsuario = async (req: Request, res: Response): Promise<void> => {
+  const body = req.body as CreateUsuarioInput;
+  const senha_hash = await bcrypt.hash(body.senha, 10);
+  const created = await createUsuarioInDb({
+    nome: body.nome,
+    email: body.email ?? null,
+    matricula: body.matricula ?? null,
+    curso: body.curso ?? null,
+    senha_hash,
+    id_perfil: body.id_perfil,
+    ativo: body.ativo ?? true,
+  });
+  res.status(201).json(created);
+};
+
+export const patchUsuario = async (req: Request, res: Response): Promise<void> => {
+  const id = Number(req.params.id);
+  const body = req.body as PatchUsuarioInput;
+
+  const patch: Record<string, unknown> = { ...body };
+  if (body.senha) {
+    patch.senha_hash = await bcrypt.hash(body.senha, 10);
+    delete patch.senha;
+  }
+
+  const updated = await updateUsuarioInDb(id, patch as any);
+  res.status(200).json(updated);
+};
+
+export const listPerfis = async (_req: Request, res: Response): Promise<void> => {
+  res.status(200).json(await listPerfisInDb());
 };

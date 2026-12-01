@@ -1,5 +1,6 @@
-﻿import type { RowDataPacket } from "mysql2";
+﻿import type { ResultSetHeader, RowDataPacket } from "mysql2";
 import { db } from "../lib/db.js";
+import { AppError } from "../lib/http.js";
 
 export type UsuarioRow = RowDataPacket & {
   id_usuario: number;
@@ -67,4 +68,130 @@ export const findUsuarioById = async (id: number): Promise<UsuarioRow | null> =>
     [id],
   );
   return rows[0] ?? null;
+};
+
+export type CreateUsuarioInput = {
+  nome: string;
+  email: string | null;
+  matricula: string | null;
+  curso: string | null;
+  senha_hash: string;
+  id_perfil: number;
+  ativo: boolean;
+};
+
+export type UpdateUsuarioInput = Partial<CreateUsuarioInput>;
+
+const isDuplicate = (error: unknown): boolean =>
+  typeof error === "object" && error !== null && "code" in error && error.code === "ER_DUP_ENTRY";
+
+const isForeignKey = (error: unknown): boolean =>
+  typeof error === "object" && error !== null && "code" in error && error.code === "ER_NO_REFERENCED_ROW_2";
+
+export type PerfilRow = RowDataPacket & { id_perfil: number; nome: string };
+
+export const listPerfis = async (): Promise<Array<{ id_perfil: number; nome: string }>> => {
+  const [rows] = await db.execute<PerfilRow[]>("SELECT id_perfil, nome FROM perfil ORDER BY id_perfil");
+  return rows.map(({ id_perfil, nome }) => ({ id_perfil, nome }));
+};
+
+export const listUsuarios = async (filters: {
+  id_perfil?: number;
+  ativo?: boolean;
+  busca?: string;
+}): Promise<UsuarioPublico[]> => {
+  const where: string[] = [];
+  const params: Array<string | number | boolean> = [];
+
+  if (filters.id_perfil !== undefined) {
+    where.push("u.id_perfil = ?");
+    params.push(filters.id_perfil);
+  }
+  if (filters.ativo !== undefined) {
+    where.push("u.ativo = ?");
+    params.push(filters.ativo);
+  }
+  if (filters.busca) {
+    const like = `%${filters.busca}%`;
+    where.push("(u.nome LIKE ? OR u.matricula LIKE ? OR u.email LIKE ?)");
+    params.push(like, like, like);
+  }
+
+  const clause = where.length ? ` WHERE ${where.join(" AND ")}` : "";
+  const [rows] = await db.execute<UsuarioRow[]>(
+    `${SELECT_USUARIO}${clause} ORDER BY u.nome, u.id_usuario LIMIT 100`,
+    params,
+  );
+  return rows.map(toUsuarioPublico);
+};
+
+export const createUsuario = async (input: CreateUsuarioInput): Promise<UsuarioPublico> => {
+  try {
+    const [result] = await db.execute<ResultSetHeader>(
+      `INSERT INTO usuario (nome, email, senha_hash, matricula, curso, id_perfil, ativo)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      [
+        input.nome,
+        input.email,
+        input.senha_hash,
+        input.matricula,
+        input.curso,
+        input.id_perfil,
+        input.ativo,
+      ],
+    );
+    const created = await findUsuarioById(result.insertId);
+    if (!created) throw new AppError(500, "Não foi possível carregar o usuário criado.");
+    return toUsuarioPublico(created);
+  } catch (error) {
+    if (isDuplicate(error)) {
+      throw new AppError(409, "Já existe um usuário com essa matrícula ou e-mail.", undefined, "USUARIO_DUPLICADO");
+    }
+    if (isForeignKey(error)) {
+      throw new AppError(400, "Perfil informado não existe.", undefined, "PERFIL_INVALIDO");
+    }
+    throw error;
+  }
+};
+
+const UPDATABLE: Array<keyof CreateUsuarioInput> = [
+  "nome",
+  "email",
+  "matricula",
+  "curso",
+  "senha_hash",
+  "id_perfil",
+  "ativo",
+];
+
+export const updateUsuario = async (id: number, input: UpdateUsuarioInput): Promise<UsuarioPublico> => {
+  const assignments: string[] = [];
+  const values: Array<string | number | boolean | null> = [];
+  for (const key of UPDATABLE) {
+    const value = input[key];
+    if (value !== undefined) {
+      assignments.push(`${key} = ?`);
+      values.push(value as string | number | boolean | null);
+    }
+  }
+  if (assignments.length === 0) throw new AppError(400, "Informe ao menos um campo para atualizar.");
+
+  try {
+    const [result] = await db.execute<ResultSetHeader>(
+      `UPDATE usuario SET ${assignments.join(", ")} WHERE id_usuario = ?`,
+      [...values, id],
+    );
+    if (result.affectedRows === 0) throw new AppError(404, "Usuário não encontrado.");
+    const updated = await findUsuarioById(id);
+    if (!updated) throw new AppError(404, "Usuário não encontrado.");
+    return toUsuarioPublico(updated);
+  } catch (error) {
+    if (isDuplicate(error)) {
+      throw new AppError(409, "Já existe um usuário com essa matrícula ou e-mail.", undefined, "USUARIO_DUPLICADO");
+    }
+    if (isForeignKey(error)) {
+      throw new AppError(400, "Perfil informado não existe.", undefined, "PERFIL_INVALIDO");
+    }
+    throw error;
+  }
 };

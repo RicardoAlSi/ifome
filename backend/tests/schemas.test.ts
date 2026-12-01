@@ -3,9 +3,12 @@ import {
   createOrderSchema,
   createProductSchema,
   createStockMovementSchema,
+  createUsuarioSchema,
   listSlotsQuerySchema,
+  listUsuariosQuerySchema,
   loginSchema,
   patchProductSchema,
+  patchUsuarioSchema,
   updateOrderStatusSchema,
 } from "../src/schemas/index.js";
 
@@ -85,5 +88,36 @@ describe("createStockMovementSchema", () => {
     expect(createStockMovementSchema.safeParse({ ...base, tipo: "PERDA" }).success).toBe(false);
     expect(createStockMovementSchema.safeParse({ ...base, tipo: "VENDA" }).success).toBe(false);
     expect(createStockMovementSchema.safeParse({ ...base, tipo: "ENTRADA" }).success).toBe(true);
+  });
+});
+
+describe("createUsuarioSchema", () => {
+  it("aceita cadastro com matrícula e perfil", () => {
+    const r = createUsuarioSchema.safeParse({
+      nome: "Maria",
+      matricula: "2025001",
+      senha: "123456",
+      id_perfil: 1,
+    });
+    expect(r.success).toBe(true);
+  });
+
+  it("rejeita sem matrícula nem e-mail", () => {
+    const r = createUsuarioSchema.safeParse({ nome: "Maria", senha: "123456", id_perfil: 1 });
+    expect(r.success).toBe(false);
+  });
+});
+
+describe("patchUsuarioSchema", () => {
+  it("aceita atualização parcial e rejeita vazio", () => {
+    expect(patchUsuarioSchema.safeParse({ ativo: false }).success).toBe(true);
+    expect(patchUsuarioSchema.safeParse({}).success).toBe(false);
+  });
+});
+
+describe("listUsuariosQuerySchema", () => {
+  it("converte ativo string para boolean", () => {
+    expect(listUsuariosQuerySchema.parse({ ativo: "false" }).ativo).toBe(false);
+    expect(listUsuariosQuerySchema.parse({ ativo: "true" }).ativo).toBe(true);
   });
 });

@@ -1,21 +1,34 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect } from "react";
 import { useAuth } from "@/lib/auth";
 import { CartProvider } from "@/lib/cart";
+import { isGestao } from "@/lib/perfil";
 
 // Tudo dentro de (app) exige login. Sem sessão, volta para /login.
 export default function AppLayout({ children }: { children: React.ReactNode }) {
-  const { status } = useAuth();
+  const { status, user } = useAuth();
   const router = useRouter();
+  const pathname = usePathname();
 
   useEffect(() => {
     if (status === "anonymous") router.replace("/login");
   }, [status, router]);
 
+  useEffect(() => {
+    if (status !== "authenticated") return;
+    const gestaoArea = pathname.startsWith("/gestao");
+    if (isGestao(user) && !gestaoArea) router.replace("/gestao");
+    if (!isGestao(user) && gestaoArea) router.replace("/cardapio");
+  }, [status, user, pathname, router]);
+
   // Enquanto a sessão carrega (ou redireciona) não mostra conteúdo protegido.
   if (status !== "authenticated") return <main className="min-h-dvh" aria-busy="true" />;
+  const gestaoArea = pathname.startsWith("/gestao");
+  if ((isGestao(user) && !gestaoArea) || (!isGestao(user) && gestaoArea)) {
+    return <main className="min-h-dvh" aria-busy="true" />;
+  }
 
   return (
     <CartProvider>

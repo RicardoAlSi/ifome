@@ -12,6 +12,11 @@ export type Usuario = {
   perfil: string;
 };
 
+export type Perfil = {
+  id_perfil: number;
+  nome: string;
+};
+
 export type LoginResponse = { token: string; usuario: Usuario };
 
 export type Disponibilidade = "DISPONIVEL" | "ULTIMAS_UNIDADES" | "ESGOTADO";
@@ -102,7 +107,9 @@ export type CodigoErro =
   | "LIMITE_PEDIDOS_ATIVOS"
   | "LIMITE_DIARIO"
   | "PEDIDO_NAO_CANCELAVEL"
-  | "MOTIVO_OBRIGATORIO";
+  | "MOTIVO_OBRIGATORIO"
+  | "USUARIO_DUPLICADO"
+  | "PERFIL_INVALIDO";
 
 /** Formato de erro devolvido pelo backend: { erro, codigo?, detalhes? }. */
 export type ApiErrorBody = { erro?: string; codigo?: string; detalhes?: unknown };
