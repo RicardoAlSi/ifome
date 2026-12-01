@@ -5,6 +5,8 @@ import type { NextConfig } from "next";
 const BACKEND_URL = process.env.BACKEND_URL ?? "http://localhost:3333";
 
 const nextConfig: NextConfig = {
+  // No Docker o build gera um servidor enxuto (.next/standalone); localmente nada muda.
+  output: process.env.NEXT_OUTPUT === "standalone" ? "standalone" : undefined,
   async rewrites() {
     return [{ source: "/api/:path*", destination: `${BACKEND_URL}/api/:path*` }];
   },

@@ -1,0 +1,20 @@
+# App Next.js. Precisa do backend no ar (backend/docker-compose.yml):
+#   docker compose -f frontend/docker-compose.yml up -d --build
+# O endereco do backend entra no build (rewrites do Next), por isso e um build arg.
+name: ifome-frontend
+
+services:
+  frontend:
+    build:
+      context: .
+      args:
+        BACKEND_URL: ${BACKEND_URL_DOCKER:-http://ifome-backend:3333}
+    container_name: ifome-frontend
+    restart: unless-stopped
+    ports:
+      - "${FRONTEND_PORT:-3000}:3000"
+    networks: [ifome]
+
+networks:
+  ifome:
+    name: ifome-net

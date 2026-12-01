@@ -102,22 +102,39 @@ A proposta prevê o login com a conta institucional (SUAP) e a consulta, só pel
 - Node.js 20 ou mais novo
 - Docker (ou um MySQL 8 instalado)
 
-### 1. Banco de dados
+### Tudo pelo Docker (banco + backend + frontend)
 
 ```bash
-docker compose up -d
+docker compose up -d --build
+```
+
+Abre o app em http://localhost:3000 (API em http://localhost:3333/api). O compose da raiz só inclui os três composes separados, que também podem subir um a um, nesta ordem:
+
+```bash
+docker compose -f database/docker-compose.yml up -d            # MySQL (porta 3306)
+docker compose -f backend/docker-compose.yml up -d --build     # API Express (porta 3333)
+docker compose -f frontend/docker-compose.yml up -d --build    # Next.js (porta 3000)
+```
+
+Os três usam a rede `ifome-net`; o backend acha o banco em `ifome-mysql` e o frontend acha o backend em `ifome-backend`. O backend lê `JWT_SECRET` (e as credenciais do banco) do `backend/.env`, se existir. Portas do host configuráveis com `MYSQL_PORT`, `BACKEND_PORT` e `FRONTEND_PORT`. Use um modo ou o outro: os nomes dos containers são fixos, então derrube um (`docker compose down`) antes de subir pelo outro.
+
+### 1. Banco de dados (só o MySQL, para rodar backend e frontend com `npm run dev`)
+
+```bash
+docker compose -f database/docker-compose.yml up -d
 ```
 
 Na primeira subida, o MySQL cria o banco e carrega `database/schema.sql` e `database/seed.sql` sozinho. Se a porta 3306 já estiver ocupada, use outra porta:
 
 ```bash
-MYSQL_PORT=3307 docker compose up -d
+MYSQL_PORT=3307 docker compose -f database/docker-compose.yml up -d
 ```
 
 e ajuste `DB_PORT=3307` no `backend/.env`. Para recomeçar do zero (apaga os dados de teste):
 
 ```bash
-docker compose down -v && docker compose up -d
+docker compose -f database/docker-compose.yml down -v
+docker compose -f database/docker-compose.yml up -d
 ```
 
 > Não use `--remove-orphans`: ele apaga containers de outros projetos que compartilhem o nome do projeto do Compose.
@@ -201,11 +218,13 @@ cd frontend && npm test     # formatadores, carrinho e componentes
 
 ```text
 ifome/
-├── docker-compose.yml           MySQL de desenvolvimento
+├── docker-compose.yml           sobe tudo (inclui os três composes abaixo)
 ├── database/
+│   ├── docker-compose.yml       MySQL 8
 │   ├── schema.sql               tabelas
 │   └── seed.sql                 perfis, usuários, categorias, produtos e janelas de exemplo
 ├── backend/
+│   ├── Dockerfile, docker-compose.yml
 │   ├── src/
 │   │   ├── app.ts, server.ts    configuração do Express e inicialização
 │   │   ├── routes/              rotas da API
@@ -216,6 +235,7 @@ ifome/
 │   │   └── lib/                 conexão com o banco e AppError
 │   └── tests/
 ├── frontend/
+│   ├── Dockerfile, docker-compose.yml
 │   ├── src/
 │   │   ├── app/                 telas (login, (app)/(tabs)/cardapio|pedidos|perfil, produto, carrinho, horario, revisao)
 │   │   ├── components/          Button, Card, Alert, badges, QuantityStepper, BottomNav…
