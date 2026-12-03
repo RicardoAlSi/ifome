@@ -20,4 +20,10 @@ export const createStockMovementSchema = z
     }
   });
 
+// Histórico recente de movimentações exibido na tela de estoque.
+export const listStockMovementsQuerySchema = z.object({
+  limite: z.coerce.number().int().min(1).max(100).optional(),
+});
+
 export type CreateStockMovementInput = z.infer<typeof createStockMovementSchema>;
+export type ListStockMovementsQuery = z.infer<typeof listStockMovementsQuerySchema>;

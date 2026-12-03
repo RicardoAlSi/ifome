@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { bodyId } from "./common.js";
+import { bodyId, dateValue } from "./common.js";
 
 export const ORDER_STATUS = [
   "RECEBIDO",
@@ -83,8 +83,15 @@ export const listMyOrdersQuerySchema = z.object({
     .optional(),
 });
 
+// Fila da cantina: pedidos de um dia (padrão: hoje), opcionalmente de um status.
+export const listOrdersQuerySchema = z.object({
+  data: dateValue.optional(),
+  status: z.enum(ORDER_STATUS).optional(),
+});
+
 export type CancelOrderInput = z.infer<typeof cancelOrderSchema>;
 export type ListMyOrdersQuery = z.infer<typeof listMyOrdersQuerySchema>;
+export type ListOrdersQuery = z.infer<typeof listOrdersQuerySchema>;
 export type CreateOrderInput = z.infer<typeof createOrderSchema>;
 export type CreateCounterOrderInput = z.infer<typeof createCounterOrderSchema>;
 export type UpdateOrderStatusInput = z.infer<typeof updateOrderStatusSchema>;

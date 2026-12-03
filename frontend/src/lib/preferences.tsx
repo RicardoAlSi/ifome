@@ -36,6 +36,10 @@ export function usePreferences() {
   const setNotifications = useCallback((on: boolean) => {
     localStorage.setItem(NOTIFY_KEY, on ? "on" : "off");
     setNotificationsState(on);
+    // Ao ligar o aviso, pede a permissão do navegador (só uma vez).
+    if (on && typeof window !== "undefined" && "Notification" in window && Notification.permission === "default") {
+      void Notification.requestPermission();
+    }
   }, []);
 
   return { theme, setTheme, notifications, setNotifications };

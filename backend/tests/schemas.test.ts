@@ -4,7 +4,10 @@ import {
   createProductSchema,
   createStockMovementSchema,
   createUsuarioSchema,
+  deliverByCodeSchema,
+  listOrdersQuerySchema,
   listSlotsQuerySchema,
+  listStockMovementsQuerySchema,
   listUsuariosQuerySchema,
   loginSchema,
   patchProductSchema,
@@ -88,6 +91,30 @@ describe("createStockMovementSchema", () => {
     expect(createStockMovementSchema.safeParse({ ...base, tipo: "PERDA" }).success).toBe(false);
     expect(createStockMovementSchema.safeParse({ ...base, tipo: "VENDA" }).success).toBe(false);
     expect(createStockMovementSchema.safeParse({ ...base, tipo: "ENTRADA" }).success).toBe(true);
+  });
+});
+
+describe("listOrdersQuerySchema", () => {
+  it("aceita data e status válidos e rejeita status desconhecido", () => {
+    expect(listOrdersQuerySchema.safeParse({ data: "2026-12-03", status: "PRONTO" }).success).toBe(true);
+    expect(listOrdersQuerySchema.safeParse({ data: "2026-02-31" }).success).toBe(false);
+    expect(listOrdersQuerySchema.safeParse({ status: "PENDENTE" }).success).toBe(false);
+  });
+});
+
+describe("deliverByCodeSchema", () => {
+  it("normaliza o código e exige o formato A-000", () => {
+    expect(deliverByCodeSchema.parse({ codigo: " a-042 " }).codigo).toBe("A-042");
+    expect(deliverByCodeSchema.safeParse({ codigo: "A42" }).success).toBe(false);
+    expect(deliverByCodeSchema.safeParse({ codigo: "A-42" }).success).toBe(false);
+  });
+});
+
+describe("listStockMovementsQuerySchema", () => {
+  it("converte o limite e respeita o intervalo de 1 a 100", () => {
+    expect(listStockMovementsQuerySchema.parse({ limite: "15" }).limite).toBe(15);
+    expect(listStockMovementsQuerySchema.safeParse({ limite: "0" }).success).toBe(false);
+    expect(listStockMovementsQuerySchema.safeParse({ limite: "101" }).success).toBe(false);
   });
 });
 

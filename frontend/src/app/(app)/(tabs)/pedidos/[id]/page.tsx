@@ -1,9 +1,9 @@
 "use client";
 
-import { AlertTriangle, CheckCircle2, Clock, Store, Utensils } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Clock, Loader2, RefreshCw, Store, Utensils } from "lucide-react";
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
-import { Suspense, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import useSWR from "swr";
 import { Alert } from "@/components/Alert";
 import { Button } from "@/components/Button";
@@ -15,6 +15,7 @@ import { api, ApiError, fetcher } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { CANTINA } from "@/lib/config";
 import { formatClock, formatMoney, formatTimeRange, toNumber } from "@/lib/format";
+import { usePreferences } from "@/lib/preferences";
 import { STATUS_LABEL, type Pedido, type StatusPedido } from "@/lib/types";
 
 // Etapas normais do pedido, na ordem do protótipo.
@@ -71,10 +72,43 @@ function PedidoView() {
   const [confirmingCancel, setConfirmingCancel] = useState(false);
   const [canceling, setCanceling] = useState(false);
   const [cancelError, setCancelError] = useState<string | null>(null);
-  const { data: pedido, error, isLoading, mutate } = useSWR<Pedido>(`/pedidos/${id}`, fetcher, {
+  const { notifications } = usePreferences();
+  const previousStatus = useRef<StatusPedido | null>(null);
+  const [statusNotice, setStatusNotice] = useState<string | null>(null);
+  const { data: pedido, error, isLoading, isValidating, mutate } = useSWR<Pedido>(`/pedidos/${id}`, fetcher, {
     // Acompanha o andamento sem recarregar a página, até o pedido chegar a um estado final.
-    refreshInterval: (latest) => (latest && FINAL.includes(latest.status) ? 0 : 10_000),
+    refreshInterval: (latest) => (latest && FINAL.includes(latest.status) ? 0 : 8_000),
   });
+
+  // Quando a cantina muda o status, o aluno vê o aviso na hora e, se autorizou,
+  // recebe também a notificação do navegador quando o pedido fica pronto.
+  useEffect(() => {
+    if (!pedido) return;
+    const previous = previousStatus.current;
+    previousStatus.current = pedido.status;
+    if (!previous || previous === pedido.status) return;
+
+    setStatusNotice(`Status atualizado: ${STATUS_LABEL[pedido.status]}.`);
+    if (
+      notifications &&
+      pedido.status === "PRONTO" &&
+      typeof window !== "undefined" &&
+      "Notification" in window &&
+      Notification.permission === "granted"
+    ) {
+      new Notification("IFome · pedido pronto", {
+        body: `Retire o pedido ${pedido.codigo} na cantina.`,
+        tag: `ifome-pedido-${pedido.id_pedido}`,
+      });
+    }
+  }, [pedido, notifications]);
+
+  // O aviso de mudança some sozinho para não ocupar a tela.
+  useEffect(() => {
+    if (!statusNotice) return;
+    const timer = window.setTimeout(() => setStatusNotice(null), 6_000);
+    return () => window.clearTimeout(timer);
+  }, [statusNotice]);
 
   if (error) {
     const notFound = error instanceof ApiError && error.status === 404;
@@ -120,9 +154,35 @@ function PedidoView() {
 
   return (
     <>
-      <PageHeader title={isNew && pedido.status === "RECEBIDO" ? "Pedido confirmado" : "Seu pedido"} />
+      <PageHeader
+        title={isNew && pedido.status === "RECEBIDO" ? "Pedido confirmado" : "Seu pedido"}
+        action={
+          <button
+            type="button"
+            onClick={() => mutate()}
+            aria-label="Atualizar o pedido agora"
+            className="grid size-10 place-items-center rounded-full border border-tinta-suave/50 bg-superficie text-tinta"
+          >
+            {isValidating ? (
+              <Loader2 className="size-4 animate-spin" aria-hidden />
+            ) : (
+              <RefreshCw className="size-4" aria-hidden />
+            )}
+          </button>
+        }
+      />
 
       <div className="flex flex-col gap-3 px-4">
+        {statusNotice && (
+          <div aria-live="polite">
+            <Alert tone={pedido.status === "PRONTO" ? "success" : "info"} title={statusNotice}>
+              {pedido.status === "PRONTO"
+                ? "Pode ir buscar: o pedido está esperando no balcão."
+                : "A tela continua atualizando sozinha."}
+            </Alert>
+          </div>
+        )}
+
         {pedido.status === "PRONTO" && (
           <Card raised className="flex items-center gap-3 p-3.5">
             <div className="grid size-12 shrink-0 place-items-center rounded-xl bg-verde-claro text-ifma-verde-escuro">

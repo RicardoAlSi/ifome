@@ -13,6 +13,6 @@ export const isAluno = (user: Usuario | null | undefined) => normalize(user?.per
 
 export const homePathFor = (user: Usuario | null | undefined) => {
   if (isGestao(user)) return "/gestao";
-  if (isCantina(user)) return "/cardapio"; // até existir painel da cantina
+  if (isCantina(user)) return "/cantina";
   return "/cardapio";
 };

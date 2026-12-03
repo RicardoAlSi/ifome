@@ -367,6 +367,109 @@ export const listOrdersByUser = async (
   }));
 };
 
+type StaffOrderRow = RowDataPacket & {
+  id_pedido: number;
+  codigo: string;
+  data: string;
+  origem: "ONLINE" | "BALCAO";
+  status: OrderStatus;
+  total: string;
+  data_criacao: Date;
+  cliente_nome: string | null;
+  cliente_matricula: string | null;
+  id_janela: number | null;
+  hora_inicio: string | null;
+  hora_fim: string | null;
+};
+type StaffItemRow = RowDataPacket & {
+  id_pedido: number;
+  id_produto: number;
+  nome: string;
+  quantidade: number;
+  preco_unitario: string;
+};
+
+export type StaffOrder = {
+  id_pedido: number;
+  codigo: string;
+  data: string;
+  origem: "ONLINE" | "BALCAO";
+  status: OrderStatus;
+  total: string;
+  criado_em: Date;
+  /** Nome/matrícula de quem pediu; nulo no pedido de balcão. */
+  cliente_nome: string | null;
+  cliente_matricula: string | null;
+  janela: { id_janela: number; hora_inicio: string; hora_fim: string } | null;
+  itens: Array<{ id_produto: number; nome: string; quantidade: number; preco_unitario: string }>;
+};
+
+// Fila da cantina: todos os pedidos do dia, com o cliente e os itens, já na ordem de atendimento
+// (Recebido → Em preparo → Pronto → finalizados) e, dentro do status, pela janela mais próxima.
+export const listOrdersForStaff = async (options: {
+  data: string;
+  status?: OrderStatus;
+}): Promise<StaffOrder[]> => {
+  const statusFilter = options.status ? " AND p.status = ?" : "";
+  const params = options.status ? [options.data, options.status] : [options.data];
+
+  const [orders] = await db.execute<StaffOrderRow[]>(
+    `SELECT p.id_pedido, p.codigo, DATE_FORMAT(p.data, '%Y-%m-%d') AS data,
+            p.origem, p.status, p.total, p.data_criacao,
+            u.nome AS cliente_nome, u.matricula AS cliente_matricula,
+            j.id_janela,
+            TIME_FORMAT(j.hora_inicio, '%H:%i:%s') AS hora_inicio,
+            TIME_FORMAT(j.hora_fim, '%H:%i:%s') AS hora_fim
+       FROM pedido AS p
+       LEFT JOIN usuario AS u ON u.id_usuario = p.id_usuario
+       LEFT JOIN janela_retirada AS j ON j.id_janela = p.id_janela
+      WHERE p.data = ?${statusFilter}
+      ORDER BY FIELD(p.status, 'RECEBIDO', 'EM_PREPARO', 'PRONTO', 'ENTREGUE', 'NAO_RETIRADO', 'CANCELADO'),
+               j.hora_inicio ASC, p.data_criacao ASC
+      LIMIT 200`,
+    params,
+  );
+  if (orders.length === 0) return [];
+
+  const ids = orders.map((o) => o.id_pedido);
+  const [items] = await db.execute<StaffItemRow[]>(
+    `SELECT i.id_pedido, i.id_produto, pr.nome, i.quantidade, i.preco_unitario
+       FROM item_pedido AS i
+       INNER JOIN produto AS pr ON pr.id_produto = i.id_produto
+      WHERE i.id_pedido IN (${ids.map(() => "?").join(",")})
+      ORDER BY pr.nome`,
+    ids,
+  );
+  const byOrder = new Map<number, StaffOrder["itens"]>();
+  for (const item of items) {
+    const list = byOrder.get(item.id_pedido) ?? [];
+    list.push({
+      id_produto: item.id_produto,
+      nome: item.nome,
+      quantidade: item.quantidade,
+      preco_unitario: item.preco_unitario,
+    });
+    byOrder.set(item.id_pedido, list);
+  }
+
+  return orders.map((o) => ({
+    id_pedido: o.id_pedido,
+    codigo: o.codigo,
+    data: o.data,
+    origem: o.origem,
+    status: o.status,
+    total: o.total,
+    criado_em: o.data_criacao,
+    cliente_nome: o.cliente_nome,
+    cliente_matricula: o.cliente_matricula,
+    janela:
+      o.id_janela !== null && o.hora_inicio && o.hora_fim
+        ? { id_janela: o.id_janela, hora_inicio: o.hora_inicio, hora_fim: o.hora_fim }
+        : null,
+    itens: byOrder.get(o.id_pedido) ?? [],
+  }));
+};
+
 export type CancelActor = { idUsuario: number; role: "ALUNO" | "CANTINA" };
 
 type CancelRow = RowDataPacket & { id_pedido: number; id_usuario: number | null; codigo: string; status: OrderStatus };
@@ -479,4 +582,33 @@ export const advanceOrderStatus = async (
   } finally {
     conn.release();
   }
+};
+
+type CodeLookupRow = RowDataPacket & { id_pedido: number; status: OrderStatus };
+
+// Entrega pelo código do dia (ex.: A-042). O código só existe na data, por isso a busca é de hoje.
+// A transição real acontece em advanceOrderStatus, que trava a linha e evita entrega dupla.
+export const deliverOrderByCode = async (codigo: string, idUsuario: number, today: string): Promise<number> => {
+  const [rows] = await db.execute<CodeLookupRow[]>(
+    "SELECT id_pedido, status FROM pedido WHERE data = ? AND codigo = ? LIMIT 1",
+    [today, codigo],
+  );
+  const order = rows[0];
+  if (!order) {
+    throw new AppError(404, `Nenhum pedido ${codigo} encontrado hoje.`, undefined, "PEDIDO_NAO_ENCONTRADO");
+  }
+  if (order.status === "ENTREGUE") {
+    throw new AppError(409, `O pedido ${codigo} já foi entregue.`, undefined, "PEDIDO_JA_ENTREGUE");
+  }
+  if (order.status !== "PRONTO") {
+    throw new AppError(
+      409,
+      `O pedido ${codigo} ainda não está pronto para retirada.`,
+      { status: order.status },
+      "PEDIDO_NAO_PRONTO",
+    );
+  }
+
+  await advanceOrderStatus(order.id_pedido, idUsuario, "ENTREGUE", null);
+  return order.id_pedido;
 };

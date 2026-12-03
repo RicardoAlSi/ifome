@@ -47,3 +47,13 @@ export const formatDayMonth = (isoDate: string): string => {
   const [, month, day] = isoDate.slice(0, 10).split("-");
   return `${day}/${month}`;
 };
+
+/** Tempo decorrido desde um instante ISO: "agora", "8 min" ou "1h05". */
+export const formatElapsed = (iso: string, now: Date = new Date()): string => {
+  const minutes = Math.max(0, Math.floor((now.getTime() - new Date(iso).getTime()) / 60_000));
+  if (minutes < 1) return "agora";
+  if (minutes < 60) return `${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return rest === 0 ? `${hours}h` : `${hours}h${String(rest).padStart(2, "0")}`;
+};

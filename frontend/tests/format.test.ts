@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   firstName,
   formatDayMonth,
+  formatElapsed,
   formatHourLabel,
   formatMoney,
   formatSaleWindow,
@@ -55,5 +56,18 @@ describe("datas e saudação", () => {
   it("pega só o primeiro nome", () => {
     expect(firstName("Ana Beatriz Sousa")).toBe("Ana");
     expect(firstName("  Ana  ")).toBe("Ana");
+  });
+});
+
+describe("tempo decorrido", () => {
+  const now = new Date("2025-11-24T10:00:00Z");
+  it("mostra agora, minutos e horas", () => {
+    expect(formatElapsed("2025-11-24T09:59:40Z", now)).toBe("agora");
+    expect(formatElapsed("2025-11-24T09:52:00Z", now)).toBe("8 min");
+    expect(formatElapsed("2025-11-24T08:55:00Z", now)).toBe("1h05");
+    expect(formatElapsed("2025-11-24T09:00:00Z", now)).toBe("1h");
+  });
+  it("não mostra tempo negativo", () => {
+    expect(formatElapsed("2025-11-24T10:05:00Z", now)).toBe("agora");
   });
 });

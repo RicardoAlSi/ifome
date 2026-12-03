@@ -11,25 +11,25 @@ Aplicativo web para organizar o atendimento e a gestão da cantina do IFMA Campu
 
 ## Status do projeto
 
-O fluxo do **aluno** está completo, do login à retirada: cardápio, carrinho, escolha da janela de retirada, pedido com código, acompanhamento, cancelamento e histórico. As telas da **cantina**, da **gestão** e do **painel da TV** ainda não existem (não fazem parte do protótipo), mas a API de mudança de status já está pronta.
+O fluxo do **aluno** está completo, do login à retirada: cardápio, carrinho, escolha da janela de retirada, pedido com código, acompanhamento, cancelamento e histórico. O **painel da cantina** também já funciona, com fila de pedidos em tempo real, entrega pelo código e controle de estoque. A **gestão** tem o cadastro de usuários, e o **painel da TV** ainda não existe.
 
 ### Implementado
 
 - **Backend:** Express + TypeScript, MySQL (`mysql2`), validação com Zod, JWT, proteção das rotas por perfil e erros com `codigo` legível por máquina.
-- **Aluno:** login, cardápio com busca e categorias, detalhe do produto, carrinho (com reconferência de estoque), escolha da janela, revisão e confirmação, tela do pedido com linha do tempo (atualiza sozinha), cancelamento, "Meus pedidos", "Repetir pedido", banner de pedido ativo e perfil com tema claro/escuro.
+- **Aluno:** login, cardápio com busca e categorias, detalhe do produto, carrinho (com reconferência de estoque), escolha da janela, revisão e confirmação, tela do pedido com linha do tempo (atualiza sozinha), aviso de mudança de status, notificação do navegador quando fica pronto, cancelamento, "Meus pedidos", "Repetir pedido", banner de pedido ativo e perfil com tema claro/escuro.
+- **Cantina:** fila do dia agrupada por status e janela (atualiza a cada 5 s), filtros e busca por código/aluno, avanço de status (Recebido → Em preparo → Pronto → Entregue), cancelamento com motivo, marcação de "não retirado", entrega pelo código (`A-042`) e tela de estoque com entradas, saídas, perdas, alertas de mínimo, valor parado e histórico de movimentações.
 - **Pedido:** criação em transação (vaga na janela, antecedência de 30 min, limite de 2 pedidos ativos, estoque e código `A-001`), cancelamento com devolução de estoque e avanço de status pela cantina.
 - **Banco:** `schema.sql`, `seed.sql` com dados de teste e `docker-compose.yml`.
 - **Testes:** Vitest no backend (regras de janela, pedido, perfis e schemas) e no frontend (formatadores, carrinho e componentes).
 
 ### Pendente
 
-- **Cantina:** telas da fila de pedidos, entrega pelo código, pedido presencial (balcão) e registro de entradas, saídas e perdas de estoque (a rota de movimentação ainda não existe).
+- **Cantina:** pedido presencial (balcão) pela tela e edição do cadastro de produtos (hoje só a API de produtos existe; a tela de estoque ajusta entradas, saídas e perdas).
 - **Gestão:** relatórios de vendas por produto, dia e horário, e configuração de janelas, limites e estoque mínimo.
 - **Benefício e painel da TV:** consulta restrita ao almoço gratuito e painel público de chamada.
-- **Regras automáticas:** passar a "Não retirado" o pedido pronto não retirado até 30 min após o fim da janela (hoje a cantina faz isso manualmente pela API).
-- **Cadastro de usuários:** os schemas (`usuario.schema.ts`) existem, mas ainda não há controller nem rotas.
+- **Regras automáticas:** passar a "Não retirado" o pedido pronto não retirado até 30 min após o fim da janela (hoje a cantina faz isso manualmente pela tela).
 - **SUAP:** login institucional e consulta ao almoço gratuito dependem de autorização do IFMA.
-- **Notificações:** a preferência existe no perfil, mas só há o aviso dentro da tela do pedido (nada de push ou aviso do navegador).
+- **Notificações:** o aviso do navegador é disparado quando o pedido fica pronto com a tela aberta; push em segundo plano ainda depende de service worker e autorização do campus.
 - **Testes de integração** da API contra o banco e testes de ponta a ponta do fluxo.
 
 ## Problemas levantados
@@ -192,7 +192,9 @@ Criados pelo `seed.sql`. A senha de todos é `123456`.
 | Cantina | `cantina` | Equipe da Cantina |
 | Gestão | `gestao` | Gestão do Campus |
 
-Como ainda não há tela da cantina, para avançar um pedido use a API com o usuário `cantina`:
+Entre com `cantina` para abrir a fila em `/cantina` (ou `/cantina/estoque` para o estoque). A tela do aluno atualiza sozinha a cada 8 segundos e, na fila da cantina, a cada 5 segundos.
+
+Se preferir testar pela API:
 
 ```bash
 # 1) pegar o token
@@ -204,8 +206,6 @@ curl -s -X PATCH localhost:3333/api/pedidos/1/status \
   -H "Authorization: Bearer <token>" -H 'Content-Type: application/json' \
   -d '{"status":"EM_PREPARO"}'
 ```
-
-A tela do pedido do aluno atualiza sozinha a cada 10 segundos.
 
 ### Testes
 
@@ -266,9 +266,13 @@ Todas começam em `/api`. Erros vêm como `{ "erro": "...", "codigo": "..." }`; 
 | GET | `/janelas?data=AAAA-MM-DD` | Logado | Janelas do dia com vagas, estado e se podem ser escolhidas |
 | POST | `/pedidos` | Aluno | Cria o pedido (`id_janela` e `itens`) e devolve o código |
 | GET | `/pedidos/meus` | Aluno | Histórico; `?ativo=true` só os de hoje em andamento |
+| GET | `/pedidos` | Cantina, Gestão | Fila do dia com cliente e itens; aceita `?data=AAAA-MM-DD` e `?status=` |
 | GET | `/pedidos/:id` | Logado | Detalhe com itens e linha do tempo (o aluno só vê os próprios) |
+| PATCH | `/pedidos/entregar` | Cantina | Entrega pelo código do dia (ex.: `A-042`); o pedido precisa estar Pronto |
 | PATCH | `/pedidos/:id/cancelar` | Aluno, Cantina | Cancela e devolve o estoque (aluno: só se Recebido; cantina: com `motivo`) |
 | PATCH | `/pedidos/:id/status` | Cantina | Avança o status (Em preparo → Pronto → Entregue ou Não retirado) |
+| GET | `/estoque` | Cantina, Gestão | Produtos, histórico de movimentações e total do dia; aceita `?limite=` |
+| POST | `/estoque/movimentacoes` | Cantina | Registra entrada, saída ou perda (`PERDA` exige `motivo`) e devolve o saldo |
 
 ## Telas do aluno
 
@@ -283,6 +287,13 @@ Todas começam em `/api`. Erros vêm como `{ "erro": "...", "codigo": "..." }`; 
 | Acompanhamento do pedido | `/pedidos/:id` |
 | Meus pedidos | `/pedidos` |
 | Perfil | `/perfil` |
+
+## Telas da cantina
+
+| Tela | Rota |
+|---|---|
+| Fila de pedidos (com entrega por código) | `/cantina` |
+| Estoque (entradas, saídas, perdas e histórico) | `/cantina/estoque` |
 
 ## Decisões e limites
 

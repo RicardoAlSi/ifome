@@ -85,6 +85,41 @@ export type Pedido = {
   historico: Array<{ status: StatusPedido; ocorrido_em: string; motivo: string | null }>;
 };
 
+/** Pedido da fila da cantina (GET /pedidos), com o cliente e os itens completos. */
+export type PedidoCantina = {
+  id_pedido: number;
+  codigo: string;
+  data: string;
+  origem: "ONLINE" | "BALCAO";
+  status: StatusPedido;
+  total: string;
+  criado_em: string;
+  cliente_nome: string | null;
+  cliente_matricula: string | null;
+  janela: { id_janela: number; hora_inicio: string; hora_fim: string } | null;
+  itens: Array<{ id_produto: number; nome: string; quantidade: number; preco_unitario: string }>;
+};
+
+export type TipoMovimentacao = "ENTRADA" | "SAIDA" | "PERDA" | "VENDA";
+
+export type MovimentacaoEstoque = {
+  id_movimentacao: number;
+  id_produto: number;
+  produto: string;
+  tipo: TipoMovimentacao;
+  quantidade: number;
+  motivo: string | null;
+  ocorrido_em: string;
+  id_pedido: number | null;
+  usuario: string;
+};
+
+export type EstoqueResponse = {
+  produtos: Produto[];
+  movimentacoes: MovimentacaoEstoque[];
+  movimentacoes_hoje: number;
+};
+
 /** Pedido resumido devolvido por GET /pedidos/meus (histórico e pedidos ativos). */
 export type PedidoResumo = {
   id_pedido: number;

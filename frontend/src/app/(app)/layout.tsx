@@ -4,7 +4,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect } from "react";
 import { useAuth } from "@/lib/auth";
 import { CartProvider } from "@/lib/cart";
-import { isGestao } from "@/lib/perfil";
+import { homePathFor, isCantina, isGestao } from "@/lib/perfil";
 
 // Tudo dentro de (app) exige login. Sem sessão, volta para /login.
 export default function AppLayout({ children }: { children: React.ReactNode }) {
@@ -19,14 +19,21 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (status !== "authenticated") return;
     const gestaoArea = pathname.startsWith("/gestao");
+    const cantinaArea = pathname.startsWith("/cantina");
     if (isGestao(user) && !gestaoArea) router.replace("/gestao");
-    if (!isGestao(user) && gestaoArea) router.replace("/cardapio");
+    if (isCantina(user) && !cantinaArea) router.replace("/cantina");
+    if (!isGestao(user) && !isCantina(user) && (gestaoArea || cantinaArea)) router.replace(homePathFor(user));
   }, [status, user, pathname, router]);
 
   // Enquanto a sessão carrega (ou redireciona) não mostra conteúdo protegido.
   if (status !== "authenticated") return <main className="min-h-dvh" aria-busy="true" />;
   const gestaoArea = pathname.startsWith("/gestao");
-  if ((isGestao(user) && !gestaoArea) || (!isGestao(user) && gestaoArea)) {
+  const cantinaArea = pathname.startsWith("/cantina");
+  const wrongArea =
+    (isGestao(user) && !gestaoArea) ||
+    (isCantina(user) && !cantinaArea) ||
+    (!isGestao(user) && !isCantina(user) && (gestaoArea || cantinaArea));
+  if (wrongArea) {
     return <main className="min-h-dvh" aria-busy="true" />;
   }
 

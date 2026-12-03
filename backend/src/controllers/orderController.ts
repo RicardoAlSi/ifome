@@ -5,14 +5,17 @@ import {
   advanceOrderStatus,
   cancelOrder as cancelOrderInDb,
   createOnlineOrder,
+  deliverOrderByCode,
   findOrderById,
   listOrdersByUser,
+  listOrdersForStaff,
 } from "../models/orderModel.js";
 import { toLocalDate } from "../models/slotRules.js";
 import type {
   CancelOrderInput,
   CreateOrderInput,
   ListMyOrdersQuery,
+  ListOrdersQuery,
   UpdateOrderStatusInput,
 } from "../schemas/index.js";
 
@@ -48,6 +51,23 @@ export const getMyOrders = async (req: Request, res: Response): Promise<void> =>
   const { ativo } = req.query as unknown as ListMyOrdersQuery;
 
   res.status(200).json(await listOrdersByUser(auth.sub, { onlyActive: ativo === true, today: toLocalDate(new Date()) }));
+};
+
+// Fila da cantina: pedidos do dia (ou de outra data, via ?data=), já ordenados por status.
+export const listOrders = async (req: Request, res: Response): Promise<void> => {
+  const { data, status } = req.query as unknown as ListOrdersQuery;
+  const day = data ?? toLocalDate(new Date());
+  res.status(200).json(await listOrdersForStaff({ data: day, status }));
+};
+
+// Entrega pelo código (A-042) sem precisar procurar o pedido na fila.
+export const deliverOrder = async (req: Request, res: Response): Promise<void> => {
+  const auth = req.auth;
+  if (!auth) throw new AppError(401, "Autenticação necessária.");
+  const { codigo } = req.body as { codigo: string };
+
+  const id = await deliverOrderByCode(codigo, auth.sub, toLocalDate(new Date()));
+  res.status(200).json(withoutOwner(await findOrderById(id)));
 };
 
 // O aluno cancela o próprio pedido enquanto ele está Recebido; a cantina cancela com motivo.
