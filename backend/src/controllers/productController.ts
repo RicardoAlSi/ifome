@@ -1,11 +1,12 @@
 import type { Request, Response } from "express";
-import type { ResultSetHeader } from "mysql2";
-import { db } from "../lib/db.js";
 import {
   createProduct as insertProduct,
+  deactivateProduct,
   findProductById,
+  hasUpdatableFields,
   listMenuProducts,
   listProducts,
+  updateProduct as saveProduct,
   type ProductData,
 } from "../models/productModel.js";
 import type { CreateProductInput, ListProductsQuery } from "../schemas/index.js";
@@ -20,19 +21,6 @@ import type { CreateProductInput, ListProductsQuery } from "../schemas/index.js"
 //   GET    /produtos/:id  validate({ params: idParams })
 //   GET    /cardapio      validate({ query: listProductsQuerySchema })
 
-// Colunas que o UPDATE pode alterar; a lista é fixa para nenhum nome vir da requisição.
-const UPDATABLE_COLUMNS = [
-  "id_categoria",
-  "nome",
-  "descricao",
-  "preco",
-  "foto",
-  "horario_inicio",
-  "horario_fim",
-  "estoque",
-  "estoque_minimo",
-  "ativo",
-] as const;
 
 const isForeignKeyError = (error: unknown): boolean =>
   typeof error === "object" &&
@@ -109,19 +97,7 @@ export const updateProduct = async (req: Request, res: Response): Promise<void> 
   // PUT chega com o produto completo (createProductSchema); PATCH, só com os campos enviados.
   const data = req.body as Partial<ProductData>;
 
-  // O SET recebe apenas nomes fixos de coluna; os valores vão sempre como parâmetros.
-  const assignments: string[] = [];
-  const values: (string | number | boolean | null)[] = [];
-
-  for (const column of UPDATABLE_COLUMNS) {
-    const value = data[column];
-    if (value !== undefined) {
-      assignments.push(`${column} = ?`);
-      values.push(value);
-    }
-  }
-
-  if (assignments.length === 0) {
+  if (!hasUpdatableFields(data)) {
     res.status(400).json({ erro: "Informe ao menos um campo para atualizar." });
     return;
   }
@@ -134,12 +110,7 @@ export const updateProduct = async (req: Request, res: Response): Promise<void> 
       return;
     }
 
-    const [result] = await db.execute<ResultSetHeader>(
-      `UPDATE produto SET ${assignments.join(", ")} WHERE id_produto = ?`,
-      [...values, id],
-    );
-
-    if (result.affectedRows === 0) {
+    if (!(await saveProduct(id, data))) {
       res.status(404).json({ erro: "Produto não encontrado." });
       return;
     }
@@ -175,14 +146,8 @@ export const deleteProduct = async (req: Request, res: Response): Promise<void> 
       return;
     }
 
-    // Soft delete: itens de pedidos e movimentações referenciam o produto,
-    // então a linha é preservada e apenas sai do cardápio (ativo = FALSE).
-    const [result] = await db.execute<ResultSetHeader>(
-      "UPDATE produto SET ativo = FALSE WHERE id_produto = ?",
-      [id],
-    );
-
-    if (result.affectedRows === 0) {
+    // Soft delete (ver deactivateProduct no model): o produto só sai do cardápio.
+    if (!(await deactivateProduct(id))) {
       res.status(404).json({ erro: "Produto não encontrado." });
       return;
     }

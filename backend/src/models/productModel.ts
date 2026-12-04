@@ -138,3 +138,54 @@ export const createProduct = async (product: ProductData): Promise<number> => {
   );
   return result.insertId;
 };
+
+// Colunas que o UPDATE pode alterar; a lista é fixa para nenhum nome vir da requisição.
+const UPDATABLE_COLUMNS = [
+  "id_categoria",
+  "nome",
+  "descricao",
+  "preco",
+  "foto",
+  "horario_inicio",
+  "horario_fim",
+  "estoque",
+  "estoque_minimo",
+  "ativo",
+] as const;
+
+// Indica se os dados trazem ao menos uma coluna que o UPDATE pode alterar.
+export const hasUpdatableFields = (data: Partial<ProductData>): boolean =>
+  UPDATABLE_COLUMNS.some((column) => data[column] !== undefined);
+
+export const updateProduct = async (id: number, data: Partial<ProductData>): Promise<boolean> => {
+  // O SET recebe apenas nomes fixos de coluna; os valores vão sempre como parâmetros.
+  const assignments: string[] = [];
+  const values: (string | number | boolean | null)[] = [];
+
+  for (const column of UPDATABLE_COLUMNS) {
+    const value = data[column];
+    if (value !== undefined) {
+      assignments.push(`${column} = ?`);
+      values.push(value);
+    }
+  }
+
+  if (assignments.length === 0) return false;
+
+  const [result] = await db.execute<ResultSetHeader>(
+    `UPDATE produto SET ${assignments.join(", ")} WHERE id_produto = ?`,
+    [...values, id],
+  );
+  // false quando nenhuma linha foi encontrada, permitindo ao Controller responder com 404.
+  return result.affectedRows > 0;
+};
+
+export const deactivateProduct = async (id: number): Promise<boolean> => {
+  // Soft delete: itens de pedidos e movimentações referenciam o produto,
+  // então a linha é preservada e apenas sai do cardápio (ativo = FALSE).
+  const [result] = await db.execute<ResultSetHeader>(
+    "UPDATE produto SET ativo = FALSE WHERE id_produto = ?",
+    [id],
+  );
+  return result.affectedRows > 0;
+};
