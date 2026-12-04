@@ -7,7 +7,7 @@ import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
 import { Input } from "@/components/Input";
 import { PageHeader } from "@/components/PageHeader";
-import { api, fetcher } from "@/lib/api";
+import { api, ApiError, fetcher } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import type { Perfil, Usuario } from "@/lib/types";
 
@@ -31,6 +31,28 @@ const emptyForm = (defaultPerfil = ""): FormState => ({
   id_perfil: defaultPerfil,
   ativo: true,
 });
+
+const FIELD_LABELS: Record<string, string> = {
+  nome: "Nome",
+  matricula: "Matrícula",
+  email: "E-mail",
+  curso: "Curso",
+  senha: "Senha",
+  id_perfil: "Perfil",
+};
+
+/** "Dados inválidos" sozinho não diz o que corrigir: mostra o campo apontado pela API. */
+const errorMessage = (err: unknown) => {
+  if (!(err instanceof Error)) return "Não foi possível salvar.";
+  const detalhes = err instanceof ApiError ? err.detalhes : undefined;
+  const first = Array.isArray(detalhes)
+    ? (detalhes[0] as { campo?: string; mensagem?: string } | undefined)
+    : undefined;
+  if (!first?.mensagem) return err.message;
+  // A API manda o caminho completo, ex.: "body.id_perfil".
+  const label = FIELD_LABELS[first.campo?.split(".").pop() ?? ""];
+  return label ? `${label}: ${first.mensagem}` : first.mensagem;
+};
 
 export default function GestaoPage() {
   const { logout } = useAuth();
@@ -75,7 +97,8 @@ export default function GestaoPage() {
         matricula: form.matricula.trim() || null,
         email: form.email.trim() || null,
         curso: form.curso.trim() || null,
-        id_perfil: Number(form.id_perfil),
+        // Sem mexer no campo, o perfil exibido é o padrão: é ele que deve ser enviado.
+        id_perfil: Number(form.id_perfil || defaultPerfil),
         ativo: form.ativo,
       };
       if (form.senha) payload.senha = form.senha;
@@ -95,7 +118,7 @@ export default function GestaoPage() {
       }
       await mutate();
     } catch (err) {
-      setFeedback({ tone: "error", message: err instanceof Error ? err.message : "Não foi possível salvar." });
+      setFeedback({ tone: "error", message: errorMessage(err) });
     } finally {
       setSaving(false);
     }
