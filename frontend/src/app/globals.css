@@ -57,6 +57,14 @@ body {
   @apply bg-neutro text-tinta antialiased;
 }
 
+/* Rola sem mostrar a barra (fileiras de botões). */
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 /* Foco visível para navegação por teclado. */
 :focus-visible {
   outline: 2px solid var(--color-ifma-azul);

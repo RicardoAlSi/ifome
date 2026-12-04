@@ -7,6 +7,7 @@ import { Alert } from "@/components/Alert";
 import { EmptyState } from "@/components/EmptyState";
 import { Input } from "@/components/Input";
 import { PageHeader } from "@/components/PageHeader";
+import { ScrollRow } from "@/components/ScrollRow";
 import { DeliveryByCode } from "@/components/cantina/DeliveryByCode";
 import { OrderQueueCard } from "@/components/cantina/OrderQueueCard";
 import { fetcher } from "@/lib/api";
@@ -128,7 +129,7 @@ export default function CantinaPage() {
           onChange={(event) => setBusca(event.target.value)}
         />
 
-        <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1" role="tablist" aria-label="Filtrar pedidos">
+        <ScrollRow className="-mx-4 px-4 pb-1" role="tablist" aria-label="Filtrar pedidos">
           {FILTROS.map(({ value, label }) => {
             const selected = filtro === value;
             return (
@@ -149,7 +150,7 @@ export default function CantinaPage() {
               </button>
             );
           })}
-        </div>
+        </ScrollRow>
 
         {error && (
           <Alert tone="error" title="Não foi possível carregar a fila">

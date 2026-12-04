@@ -6,6 +6,7 @@ import useSWR from "swr";
 import { Alert } from "@/components/Alert";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
+import { CategorySections } from "@/components/CategorySections";
 import { Input } from "@/components/Input";
 import { PageHeader } from "@/components/PageHeader";
 import { ProductForm, type Categoria } from "@/components/cantina/ProductForm";
@@ -104,13 +105,15 @@ export default function ProdutosPage() {
         {isLoading && <div className="h-32 animate-pulse rounded-2xl bg-neutro" aria-busy="true" />}
         {data && visiveis.length === 0 && <p className="py-8 text-center text-tinta-suave">Nenhum item encontrado.</p>}
 
-        {visiveis.map((produto) => (
+        <CategorySections
+          items={visiveis}
+          renderItem={(produto) => (
           <Card key={produto.id_produto} className={cn(!produto.ativo && "bg-neutro")}>
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <p className={cn("font-semibold", !produto.ativo && "text-tinta-suave")}>{produto.nome}</p>
                 <p className="text-xs text-tinta-suave">
-                  {produto.categoria} · {formatSaleWindow(produto.horario_inicio, produto.horario_fim)}
+                  {formatSaleWindow(produto.horario_inicio, produto.horario_fim)}
                 </p>
                 <p className="text-xs text-tinta-suave">
                   {produto.controla_estoque ? `${produto.estoque} em estoque` : "Sem contagem de unidades"}
@@ -161,7 +164,8 @@ export default function ProdutosPage() {
               </div>
             )}
           </Card>
-        ))}
+          )}
+        />
       </div>
     </>
   );

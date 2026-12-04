@@ -7,13 +7,13 @@ import useSWR from "swr";
 import { ActiveOrders } from "@/components/ActiveOrders";
 import { Alert } from "@/components/Alert";
 import { CartBar } from "@/components/CartBar";
+import { CategorySections } from "@/components/CategorySections";
 import { EmptyState } from "@/components/EmptyState";
 import { Input } from "@/components/Input";
 import { PageHeader } from "@/components/PageHeader";
 import { ProductCard } from "@/components/ProductCard";
 import { useAuth } from "@/lib/auth";
 import { useCart } from "@/lib/cart";
-import { cn } from "@/lib/cn";
 import { CANTINA, isCantinaOpen } from "@/lib/config";
 import { fetcher } from "@/lib/api";
 import { firstName, greeting } from "@/lib/format";
@@ -24,7 +24,6 @@ export default function CardapioPage() {
   const { add } = useCart();
   // O backend já entrega só o que está ativo e dentro do horário de venda; atualiza a cada 30 s.
   const { data, error, isLoading, mutate } = useSWR<Produto[]>("/produtos", fetcher, { refreshInterval: 30_000 });
-  const [categoria, setCategoria] = useState<string | null>(null);
   const [busca, setBusca] = useState("");
 
   const open = isCantinaOpen();
@@ -33,17 +32,11 @@ export default function CardapioPage() {
     ? `${CANTINA.nome} · aberta até ${CANTINA.fechaHora}h`
     : `${CANTINA.nome} · fechada agora`;
 
-  const categorias = useMemo(() => [...new Set((data ?? []).map((p) => p.categoria))], [data]);
-  const ativa = categoria && categorias.includes(categoria) ? categoria : (categorias[0] ?? null);
-
+  // A busca é o único filtro; as categorias viram seções da mesma lista.
   const visiveis = useMemo(() => {
     const termo = busca.trim().toLowerCase();
-    if (termo) {
-      // Buscando, procura em todas as categorias.
-      return (data ?? []).filter((p) => `${p.nome} ${p.descricao ?? ""}`.toLowerCase().includes(termo));
-    }
-    return (data ?? []).filter((p) => p.categoria === ativa);
-  }, [data, busca, ativa]);
+    return (data ?? []).filter((p) => !termo || `${p.nome} ${p.descricao ?? ""}`.toLowerCase().includes(termo));
+  }, [data, busca]);
 
   if (!open) {
     return (
@@ -74,32 +67,6 @@ export default function CardapioPage() {
         <ActiveOrders />
         <Input type="search" aria-label="Buscar no cardápio" placeholder="Buscar no cardápio" value={busca} onChange={(e) => setBusca(e.target.value)} />
 
-        {categorias.length > 0 && (
-          <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1" role="tablist" aria-label="Categorias">
-            {categorias.map((nome) => {
-              const selected = !busca.trim() && nome === ativa;
-              return (
-                <button
-                  key={nome}
-                  type="button"
-                  role="tab"
-                  aria-selected={selected}
-                  onClick={() => {
-                    setCategoria(nome);
-                    setBusca("");
-                  }}
-                  className={cn(
-                    "h-11 shrink-0 rounded-full border px-4 text-sm font-semibold",
-                    selected ? "border-2 border-ifma-azul bg-azul-claro text-ifma-azul" : "border-tinta-suave/60 bg-superficie",
-                  )}
-                >
-                  {nome}
-                </button>
-              );
-            })}
-          </div>
-        )}
-
         {error && (
           <Alert tone="error" title="Não foi possível carregar o cardápio">
             <button type="button" onClick={() => mutate()} className="font-semibold text-ifma-azul underline">
@@ -122,10 +89,13 @@ export default function CardapioPage() {
           </p>
         )}
 
-        <div className="flex flex-col gap-3 pb-20">
-          {visiveis.map((produto) => (
-            <ProductCard key={produto.id_produto} produto={produto} onAdd={(p) => add(p, 1)} />
-          ))}
+        <div className="pb-20">
+          <CategorySections
+            items={visiveis}
+            renderItem={(produto) => (
+              <ProductCard key={produto.id_produto} produto={produto} onAdd={(p) => add(p, 1)} />
+            )}
+          />
         </div>
       </div>
 

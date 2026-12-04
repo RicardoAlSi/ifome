@@ -6,6 +6,7 @@ import useSWR from "swr";
 import { Alert } from "@/components/Alert";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
+import { CategorySections } from "@/components/CategorySections";
 import { Input } from "@/components/Input";
 import { OrderCode } from "@/components/OrderCode";
 import { PageHeader } from "@/components/PageHeader";
@@ -22,28 +23,11 @@ import { formatMoney, toNumber } from "@/lib/format";
 import { paymentInfo } from "@/lib/payment";
 import type { Pedido, Produto } from "@/lib/types";
 
-function Chip({ selected, onClick, children }: { selected: boolean; onClick: () => void; children: React.ReactNode }) {
-  return (
-    <button
-      type="button"
-      aria-pressed={selected}
-      onClick={onClick}
-      className={cn(
-        "h-11 shrink-0 rounded-full border px-4 text-sm font-semibold",
-        selected ? "border-2 border-ifma-azul bg-azul-claro text-ifma-azul" : "border-tinta-suave/60 bg-superficie",
-      )}
-    >
-      {children}
-    </button>
-  );
-}
-
 // Terminal do balcão (perfil BALCAO): monta o pedido presencial e entrega o código ao cliente.
 export default function BalcaoPage() {
   const { logout } = useAuth();
   const { items, count, total, add, setQuantity, clear, quantityOf } = useCart();
   const { data, error, isLoading, mutate } = useSWR<Produto[]>("/produtos", fetcher, { refreshInterval: 15_000 });
-  const [categoria, setCategoria] = useState<string | null>(null);
   const [busca, setBusca] = useState("");
   // Sem opção pré-marcada: o atendente precisa perguntar como o cliente vai pagar.
   const [pagamento, setPagamento] = useState<FormaPagamento | null>(null);
@@ -52,13 +36,10 @@ export default function BalcaoPage() {
   const [failure, setFailure] = useState<string | null>(null);
   const [registrado, setRegistrado] = useState<Pedido | null>(null);
 
-  const categorias = useMemo(() => [...new Set((data ?? []).map((p) => p.categoria))], [data]);
   const visiveis = useMemo(() => {
     const termo = busca.trim().toLowerCase();
-    return (data ?? []).filter(
-      (p) => (!categoria || p.categoria === categoria) && (!termo || p.nome.toLowerCase().includes(termo)),
-    );
-  }, [data, categoria, busca]);
+    return (data ?? []).filter((p) => !termo || p.nome.toLowerCase().includes(termo));
+  }, [data, busca]);
 
   const registrar = async () => {
     setSending(true);
@@ -205,47 +186,39 @@ export default function BalcaoPage() {
           onChange={(e) => setBusca(e.target.value)}
         />
 
-        <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1">
-          <Chip selected={categoria === null} onClick={() => setCategoria(null)}>
-            Todos
-          </Chip>
-          {categorias.map((nome) => (
-            <Chip key={nome} selected={categoria === nome} onClick={() => setCategoria(nome)}>
-              {nome}
-            </Chip>
-          ))}
-        </div>
-
         {error && <Alert tone="error" title="Não foi possível carregar os produtos" />}
         {isLoading && <div className="h-40 animate-pulse rounded-2xl bg-neutro" aria-busy="true" />}
         {data && visiveis.length === 0 && (
           <p className="py-8 text-center text-tinta-suave">Nenhum produto à venda agora.</p>
         )}
 
-        {visiveis.map((produto) => {
-          const quantidade = quantityOf(produto.id_produto);
-          const esgotado = produto.disponibilidade === "ESGOTADO";
-          return (
-            <Card key={produto.id_produto} className="flex items-center justify-between gap-3 p-3.5">
-              <div className="min-w-0">
-                <p className={cn("font-semibold", esgotado && "text-tinta-suave")}>{produto.nome}</p>
-                <p className="mb-1.5 text-sm font-bold">{formatMoney(toNumber(produto.preco))}</p>
-                <AvailabilityBadge disponibilidade={produto.disponibilidade} estoque={produto.estoque} />
-              </div>
-              <QuantityStepper
-                value={quantidade}
-                min={0}
-                max={maxQuantity(produto)}
-                label={produto.nome}
-                onChange={(q) => {
-                  setFailure(null);
-                  if (quantidade === 0) add(produto, q);
-                  else setQuantity(produto.id_produto, q);
-                }}
-              />
-            </Card>
-          );
-        })}
+        <CategorySections
+          items={visiveis}
+          renderItem={(produto) => {
+            const quantidade = quantityOf(produto.id_produto);
+            const esgotado = produto.disponibilidade === "ESGOTADO";
+            return (
+              <Card key={produto.id_produto} className="flex items-center justify-between gap-3 p-3.5">
+                <div className="min-w-0">
+                  <p className={cn("font-semibold", esgotado && "text-tinta-suave")}>{produto.nome}</p>
+                  <p className="mb-1.5 text-sm font-bold">{formatMoney(toNumber(produto.preco))}</p>
+                  <AvailabilityBadge disponibilidade={produto.disponibilidade} estoque={produto.estoque} />
+                </div>
+                <QuantityStepper
+                  value={quantidade}
+                  min={0}
+                  max={maxQuantity(produto)}
+                  label={produto.nome}
+                  onChange={(q) => {
+                    setFailure(null);
+                    if (quantidade === 0) add(produto, q);
+                    else setQuantity(produto.id_produto, q);
+                  }}
+                />
+              </Card>
+            );
+          }}
+        />
 
         {count > 0 && (
           <Button variant="ghost" className="h-10 text-sm" onClick={clear}>

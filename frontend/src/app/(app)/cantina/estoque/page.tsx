@@ -13,9 +13,11 @@ import {
 import { useMemo, useState } from "react";
 import useSWR from "swr";
 import { Alert } from "@/components/Alert";
+import { CategorySections } from "@/components/CategorySections";
 import { EmptyState } from "@/components/EmptyState";
 import { Input } from "@/components/Input";
 import { PageHeader } from "@/components/PageHeader";
+import { ScrollRow } from "@/components/ScrollRow";
 import { StockProductCard } from "@/components/cantina/StockProductCard";
 import { fetcher } from "@/lib/api";
 import { cn } from "@/lib/cn";
@@ -23,12 +25,12 @@ import { formatElapsed, formatMoney } from "@/lib/format";
 import { stockLevel, type NivelEstoque } from "@/lib/stock";
 import type { EstoqueResponse, MovimentacaoEstoque, TipoMovimentacao } from "@/lib/types";
 
-type Filtro = "TODOS" | "BAIXOS" | "ESGOTADOS";
+// Filtros de situação são opcionais (tocar de novo desliga); as categorias são seções da lista.
+type Filtro = "BAIXOS" | "ESGOTADOS";
 
 const FILTROS: Array<{ value: Filtro; label: string }> = [
-  { value: "TODOS", label: "Todos" },
-  { value: "BAIXOS", label: "Estoque baixo" },
-  { value: "ESGOTADOS", label: "Esgotados" },
+  { value: "BAIXOS", label: "Só estoque baixo" },
+  { value: "ESGOTADOS", label: "Só esgotados" },
 ];
 
 const movementStyle: Record<TipoMovimentacao, { Icon: typeof Package; className: string; label: string }> = {
@@ -86,7 +88,7 @@ function SummaryTile({
 }
 
 export default function EstoquePage() {
-  const [filtro, setFiltro] = useState<Filtro>("TODOS");
+  const [filtro, setFiltro] = useState<Filtro | null>(null);
   const [busca, setBusca] = useState("");
   const [showAll, setShowAll] = useState(false);
   const { data, error, isLoading, isValidating, mutate } = useSWR<EstoqueResponse>("/estoque", fetcher, {
@@ -168,16 +170,15 @@ export default function EstoquePage() {
           onChange={(event) => setBusca(event.target.value)}
         />
 
-        <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1" role="tablist" aria-label="Filtrar estoque">
+        <ScrollRow className="-mx-4 px-4" role="group" aria-label="Filtrar por situação">
           {FILTROS.map(({ value, label }) => {
             const selected = filtro === value;
             return (
               <button
                 key={value}
                 type="button"
-                role="tab"
-                aria-selected={selected}
-                onClick={() => setFiltro(value)}
+                aria-pressed={selected}
+                onClick={() => setFiltro(selected ? null : value)}
                 className={cn(
                   "h-10 shrink-0 rounded-full border px-4 text-sm font-semibold",
                   selected
@@ -189,7 +190,7 @@ export default function EstoquePage() {
               </button>
             );
           })}
-        </div>
+        </ScrollRow>
 
         {error && (
           <Alert tone="error" title="Não foi possível carregar o estoque">
@@ -221,11 +222,12 @@ export default function EstoquePage() {
           />
         )}
 
-        <div className="flex flex-col gap-3">
-          {visiveis.map((produto) => (
+        <CategorySections
+          items={visiveis}
+          renderItem={(produto) => (
             <StockProductCard key={produto.id_produto} produto={produto} onChanged={() => mutate()} />
-          ))}
-        </div>
+          )}
+        />
 
         <section className="rounded-2xl border border-borda bg-superficie p-4">
           <div className="flex items-center justify-between gap-2">
