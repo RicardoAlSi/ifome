@@ -1,5 +1,6 @@
 ﻿import { Router } from "express";
 import authRoutes from "./authRoutes.js";
+import categoryRoutes from "./categoryRoutes.js";
 import orderRoutes from "./orderRoutes.js";
 import panelRoutes from "./panelRoutes.js";
 import productRoutes from "./productRoutes.js";
@@ -15,6 +16,7 @@ router.get("/health", (_req, res) => {
 
 router.use("/auth", authRoutes);
 router.use("/produtos", productRoutes);
+router.use("/categorias", categoryRoutes);
 router.use("/janelas", slotRoutes);
 router.use("/pedidos", orderRoutes);
 router.use("/estoque", stockRoutes);

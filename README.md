@@ -18,6 +18,7 @@ O fluxo do **aluno** está completo, do login à retirada: cardápio, carrinho, 
 - **Backend:** Express + TypeScript, MySQL (`mysql2`), validação com Zod, JWT, proteção das rotas por perfil e erros com `codigo` legível por máquina.
 - **Aluno:** login, cardápio com busca e categorias, detalhe do produto, carrinho (com reconferência de estoque), escolha da janela, revisão e confirmação, tela do pedido com linha do tempo (atualiza sozinha), aviso de mudança de status, notificação do navegador quando fica pronto, cancelamento, "Meus pedidos", "Repetir pedido", banner de pedido ativo e perfil com tema claro/escuro.
 - **Cantina:** fila do dia agrupada por status e janela (atualiza a cada 5 s), filtros e busca por código/aluno, avanço de status (Recebido → Em preparo → Pronto → Entregue), cancelamento com motivo, marcação de "não retirado", entrega pelo código (`A-042`) e tela de estoque com entradas, saídas, perdas, alertas de mínimo, valor parado e histórico de movimentações.
+- **Cardápio:** a cantina adiciona, edita, retira e reativa itens em `/cantina/produtos` (retirar só desativa).
 - **Balcão:** terminal em `/balcao` (perfil próprio) para o pedido presencial, com forma de pagamento; o pedido recebe código `B-001` e entra na fila da cantina.
 - **Painel da TV:** tela pública em `/painel` com os códigos "Em preparo" e "Pronto — retire" (atualiza a cada 3 s, sem nomes).
 - **Pedido:** criação em transação (vaga na janela, antecedência de 30 min, limite de 2 pedidos ativos, estoque e código `A-001`), cancelamento com devolução de estoque e avanço de status pela cantina.
@@ -26,7 +27,7 @@ O fluxo do **aluno** está completo, do login à retirada: cardápio, carrinho, 
 
 ### Pendente
 
-- **Cantina:** edição do cadastro de produtos pela tela (hoje só a API de produtos existe; a tela de estoque ajusta entradas, saídas e perdas).
+- **Cantina:** criar categorias novas e enviar foto de produto pela tela.
 - **Gestão:** relatórios de vendas por produto, dia e horário, e configuração de janelas, limites e estoque mínimo.
 - **Benefício:** consulta restrita ao almoço gratuito.
 - **Regras automáticas:** passar a "Não retirado" o pedido pronto não retirado até 30 min após o fim da janela (hoje a cantina faz isso manualmente pela tela).
@@ -285,6 +286,7 @@ Todas começam em `/api`. Erros vêm como `{ "erro": "...", "codigo": "..." }`; 
 | PATCH | `/pedidos/:id/cancelar` | Aluno, Cantina | Cancela e devolve o estoque (aluno: só se Recebido; cantina: com `motivo`) |
 | POST | `/pedidos/balcao` | Balcão | Pedido presencial (`itens` e `forma_pagamento`); devolve o código `B-…` |
 | PATCH | `/pedidos/:id/status` | Cantina | Avança o status (Em preparo → Pronto → Entregue ou Não retirado) |
+| GET | `/categorias` | Cantina, Gestão | Categorias ativas (formulário de produto) |
 | GET | `/painel` | Público | Só os códigos de hoje em preparo e prontos (painel da TV) |
 | GET | `/estoque` | Cantina, Gestão | Produtos, histórico de movimentações e total do dia; aceita `?limite=` |
 | POST | `/estoque/movimentacoes` | Cantina | Registra entrada, saída ou perda (`PERDA` exige `motivo`) e devolve o saldo |

@@ -1,6 +1,6 @@
 "use client";
 
-import { ClipboardList, LogOut, Package } from "lucide-react";
+import { ClipboardList, LogOut, Package, Utensils } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useAuth } from "@/lib/auth";
@@ -9,6 +9,7 @@ import { cn } from "@/lib/cn";
 const items = [
   { href: "/cantina", label: "Fila", Icon: ClipboardList },
   { href: "/cantina/estoque", label: "Estoque", Icon: Package },
+  { href: "/cantina/produtos", label: "Produtos", Icon: Utensils },
 ] as const;
 
 // Menu inferior do painel da cantina. O de cima (BottomNav) é só do aluno.
