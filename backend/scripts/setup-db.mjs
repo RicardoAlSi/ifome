@@ -31,20 +31,28 @@ const ask = (question, { secret = false, fallback = "" } = {}) =>
 const sql = (name) => readFile(new URL(`../../database/${name}`, import.meta.url), "utf8");
 
 console.log("\nDados de conexão (botão Connect no painel do banco)\n");
-const host = await ask("Host");
+// Host e usuário podem vir na linha de comando; aí basta apertar Enter. A senha, nunca.
+const [defaultHost = "", defaultUser = ""] = process.argv.slice(2);
+const host = await ask("Host", { fallback: defaultHost });
 const port = Number(await ask("Porta", { fallback: "4000" }));
-const user = await ask("Usuário");
+const user = await ask("Usuário", { fallback: defaultUser });
 const password = await ask("Senha do banco (não aparece ao digitar)", { secret: true });
 
-const conn = await mysql.createConnection({
-  host,
-  port,
-  user,
-  password,
-  ssl: { rejectUnauthorized: true },
-  multipleStatements: true,
-  charset: "utf8mb4",
-});
+let conn;
+try {
+  conn = await mysql.createConnection({
+    host,
+    port,
+    user,
+    password,
+    ssl: { rejectUnauthorized: true },
+    multipleStatements: true,
+    charset: "utf8mb4",
+  });
+} catch (error) {
+  console.error(`\nNão consegui conectar: ${error.message}\nConfira host, usuário e senha e rode de novo.`);
+  process.exit(1);
+}
 
 try {
   const [tables] = await conn.query(
