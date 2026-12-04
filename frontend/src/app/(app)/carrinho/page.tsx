@@ -15,6 +15,7 @@ import { AvailabilityBadge } from "@/components/StatusBadge";
 import { fetcher } from "@/lib/api";
 import { useCart } from "@/lib/cart";
 import { MAX_QTY_PER_ITEM } from "@/lib/config";
+import { maxQuantity } from "@/lib/stock";
 import { formatMoney } from "@/lib/format";
 import type { Produto } from "@/lib/types";
 
@@ -35,7 +36,7 @@ export default function CarrinhoPage() {
       const produto = byId.get(item.id_produto);
       // Fora do cardápio (esgotou, desativado ou fora do horário) também conta como indisponível.
       const unavailable = menu !== undefined && (!produto || produto.disponibilidade === "ESGOTADO");
-      const maxQty = produto ? Math.min(MAX_QTY_PER_ITEM, produto.estoque) : MAX_QTY_PER_ITEM;
+      const maxQty = produto ? maxQuantity(produto) : MAX_QTY_PER_ITEM;
       return { item, produto, unavailable, maxQty };
     });
   }, [items, menu]);

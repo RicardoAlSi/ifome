@@ -15,6 +15,7 @@ import { api, ApiError, fetcher } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { CANTINA } from "@/lib/config";
 import { formatClock, formatMoney, formatTimeRange, toNumber } from "@/lib/format";
+import { paymentInfo } from "@/lib/payment";
 import { usePreferences } from "@/lib/preferences";
 import { STATUS_LABEL, type Pedido, type StatusPedido } from "@/lib/types";
 
@@ -134,6 +135,12 @@ function PedidoView() {
   const summary = pedido.itens.map((i) => `${i.quantidade}× ${i.nome}`).join(", ");
   const canceledAt = pedido.historico.find((h) => h.status === "CANCELADO")?.ocorrido_em;
   const done = pedido.status === "ENTREGUE" || pedido.status === "CANCELADO";
+  const paidByPix = paymentInfo(pedido.forma_pagamento).paid;
+  const payment = paidByPix
+    ? "pago no Pix"
+    : pedido.forma_pagamento && pedido.forma_pagamento !== "NO_BALCAO"
+      ? `pagamento na retirada: ${pedido.forma_pagamento}`
+      : "pagamento no balcão";
 
   const cancel = async () => {
     setCanceling(true);
@@ -218,14 +225,15 @@ function PedidoView() {
         {pedido.status === "CANCELADO" && (
           <Alert tone="error" title="Pedido cancelado">
             {canceledAt ? `Cancelado às ${formatClock(canceledAt)}. ` : ""}
-            {pedido.motivo_cancelamento ? `${pedido.motivo_cancelamento} ` : ""}Nada foi cobrado.
+            {pedido.motivo_cancelamento ? `${pedido.motivo_cancelamento} ` : ""}
+            {paidByPix ? "Peça a devolução do Pix no balcão." : "Nada foi cobrado."}
           </Alert>
         )}
 
         <Timeline pedido={pedido} />
 
         <p className="text-xs text-tinta-suave">
-          {summary} · {formatMoney(toNumber(pedido.total))} · pagamento no balcão
+          {summary} · {formatMoney(toNumber(pedido.total))} · {payment}
         </p>
 
         {cancelError && (
@@ -238,6 +246,7 @@ function PedidoView() {
           (confirmingCancel ? (
             <Alert tone="warning" title={`Cancelar o pedido ${pedido.codigo}?`}>
               <p>As unidades voltam ao estoque e a vaga no horário é liberada.</p>
+              {paidByPix && <p>Como você pagou no Pix, peça a devolução no balcão.</p>}
               <div className="mt-3 flex gap-2">
                 <Button variant="danger" loading={canceling} onClick={cancel}>
                   Sim, cancelar

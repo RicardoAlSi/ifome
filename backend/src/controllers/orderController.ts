@@ -4,6 +4,7 @@ import { normalizePerfil, PERFIS } from "../middlewares/requireRole.js";
 import {
   advanceOrderStatus,
   cancelOrder as cancelOrderInDb,
+  createCounterOrder,
   createOnlineOrder,
   deliverOrderByCode,
   findOrderById,
@@ -13,6 +14,7 @@ import {
 import { toLocalDate } from "../models/slotRules.js";
 import type {
   CancelOrderInput,
+  CreateCounterOrderInput,
   CreateOrderInput,
   ListMyOrdersQuery,
   ListOrdersQuery,
@@ -26,9 +28,28 @@ export const createOrder = async (req: Request, res: Response): Promise<void> =>
   if (!auth) throw new AppError(401, "Autenticação necessária.");
   const body = req.body as CreateOrderInput;
 
-  const id = await createOnlineOrder({ idUsuario: auth.sub, idJanela: body.id_janela, itens: body.itens });
+  const id = await createOnlineOrder({
+    idUsuario: auth.sub,
+    idJanela: body.id_janela,
+    itens: body.itens,
+    formaPagamento: body.forma_pagamento,
+  });
   const order = await findOrderById(id);
   res.status(201).json(withoutOwner(order));
+};
+
+// Pedido presencial, feito pelo perfil BALCAO. Preços e total também vêm do banco.
+export const createCounterSale = async (req: Request, res: Response): Promise<void> => {
+  const auth = req.auth;
+  if (!auth) throw new AppError(401, "Autenticação necessária.");
+  const body = req.body as CreateCounterOrderInput;
+
+  const id = await createCounterOrder({
+    idOperador: auth.sub,
+    itens: body.itens,
+    formaPagamento: body.forma_pagamento ?? "NO_BALCAO",
+  });
+  res.status(201).json(withoutOwner(await findOrderById(id)));
 };
 
 export const getOrder = async (req: Request, res: Response): Promise<void> => {
@@ -37,8 +58,11 @@ export const getOrder = async (req: Request, res: Response): Promise<void> => {
 
   const order = await findOrderById(req.params.id as unknown as number);
   // O aluno só enxerga os próprios pedidos; para os outros responde 404 (não revela que existem).
-  const isStudent = normalizePerfil(auth.perfil) === PERFIS.ALUNO;
-  if (!order || (isStudent && order.id_usuario !== auth.sub)) {
+  const perfil = normalizePerfil(auth.perfil);
+  const isStudent = perfil === PERFIS.ALUNO;
+  // O terminal do balcão só enxerga pedidos de balcão.
+  const hiddenFromCounter = perfil === PERFIS.BALCAO && order?.origem !== "BALCAO";
+  if (!order || hiddenFromCounter || (isStudent && order.id_usuario !== auth.sub)) {
     throw new AppError(404, "Pedido não encontrado.");
   }
   res.status(200).json(withoutOwner(order));

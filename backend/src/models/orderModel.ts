@@ -20,6 +20,8 @@ export type NewOnlineOrder = {
   idUsuario: number;
   idJanela: number;
   itens: Array<{ id_produto: number; quantidade: number }>;
+  /** Sem valor: o aluno decide no balcão ("NO_BALCAO"). */
+  formaPagamento?: string;
 };
 
 type CountRow = RowDataPacket & { total: number };
@@ -34,6 +36,8 @@ type ProductLockRow = RowDataPacket & {
   nome: string;
   preco: string;
   estoque: number;
+  controla_estoque: number;
+  esgotado_manual: number;
   vendavel: number;
 };
 type LastCodeRow = RowDataPacket & { ultimo: number };
@@ -93,11 +97,35 @@ const attemptCreate = async (conn: PoolConnection, input: NewOnlineOrder, now: D
     );
   }
 
-  // 4) Trava os produtos (em ordem de id, para evitar deadlock) e valida venda e estoque.
-  const wanted = [...input.itens].sort((a, b) => a.id_produto - b.id_produto);
+  // 4) Trava os produtos e valida venda e estoque; o preço vem do banco.
+  const { priced, totalCents } = await lockAndPriceItems(conn, input.itens);
+
+  // 5) Código do dia, com a letra dos pedidos online.
+  const codigo = await nextOrderCode(conn, today, CODE_PREFIX.ONLINE);
+
+  // 6) Grava pedido, itens, baixa de estoque, movimentação e histórico.
+  const [inserted] = await conn.execute<ResultSetHeader>(
+    `INSERT INTO pedido (id_usuario, id_janela, codigo, data, origem, status, total, forma_pagamento)
+     VALUES (?, ?, ?, ?, 'ONLINE', 'RECEBIDO', ?, ?)`,
+    [input.idUsuario, slot.id_janela, codigo, today, centsToDecimal(totalCents), input.formaPagamento ?? "NO_BALCAO"],
+  );
+  const idPedido = inserted.insertId;
+
+  await saveItemsAndHistory(conn, { idPedido, idUsuario: input.idUsuario, codigo, priced });
+
+  await conn.commit();
+  return idPedido;
+};
+
+type RequestedItem = { id_produto: number; quantidade: number };
+type PricedItem = RequestedItem & { nome: string; unitPrice: string; tracked: boolean };
+
+// Trava os produtos (em ordem de id, para evitar deadlock), valida venda e estoque e aplica o preço do banco.
+const lockAndPriceItems = async (conn: PoolConnection, itens: RequestedItem[]) => {
+  const wanted = [...itens].sort((a, b) => a.id_produto - b.id_produto);
   const placeholders = wanted.map(() => "?").join(",");
   const [products] = await conn.execute<ProductLockRow[]>(
-    `SELECT p.id_produto, p.nome, p.preco, p.estoque,
+    `SELECT p.id_produto, p.nome, p.preco, p.estoque, p.controla_estoque, p.esgotado_manual,
             (p.ativo = TRUE AND c.ativa = TRUE AND (
                p.horario_inicio IS NULL
                OR (CURTIME() >= p.horario_inicio AND CURTIME() < p.horario_fim)
@@ -121,7 +149,17 @@ const attemptCreate = async (conn: PoolConnection, input: NewOnlineOrder, now: D
         "PRODUTO_INDISPONIVEL",
       );
     }
-    if (product.estoque < item.quantidade) {
+    const tracked = Boolean(product.controla_estoque);
+    // Sem contagem de unidades, só importa se a cantina marcou o item como esgotado.
+    if (!tracked && product.esgotado_manual) {
+      throw new AppError(
+        409,
+        `${product.nome} esgotou.`,
+        { id_produto: product.id_produto, nome: product.nome, disponivel: 0 },
+        "ESTOQUE_INSUFICIENTE",
+      );
+    }
+    if (tracked && product.estoque < item.quantidade) {
       throw new AppError(
         409,
         product.estoque === 0 ? `${product.nome} esgotou.` : `Restam ${product.estoque} de ${product.nome}.`,
@@ -130,37 +168,42 @@ const attemptCreate = async (conn: PoolConnection, input: NewOnlineOrder, now: D
       );
     }
     // O preço SEMPRE vem do banco; o cliente nunca informa preço nem total.
-    return { ...item, nome: product.nome, unitPrice: product.preco };
+    return { ...item, nome: product.nome, unitPrice: product.preco, tracked };
   });
 
   const totalCents = computeTotalCents(priced.map((p) => ({ unitPrice: p.unitPrice, quantity: p.quantidade })));
 
-  // 5) Código do dia: próxima sequência da letra A. A chave única (data, codigo) garante
-  //    que, se dois pedidos chegarem juntos, um deles falha e é refeito (ver createOnlineOrder).
+  return { priced: priced as PricedItem[], totalCents };
+};
+
+// Próxima sequência do dia para a letra. A chave única (data, codigo) garante que, se dois
+// pedidos chegarem juntos, um deles falha e a transação é refeita (ver withOrderTransaction).
+const nextOrderCode = async (conn: PoolConnection, today: string, prefix: string): Promise<string> => {
   const [last] = await conn.execute<LastCodeRow[]>(
     `SELECT COALESCE(MAX(CAST(SUBSTRING(codigo, 3) AS UNSIGNED)), 0) AS ultimo
        FROM pedido WHERE data = ? AND codigo LIKE ?`,
-    [today, `${CODE_PREFIX.ONLINE}-%`],
+    [today, `${prefix}-%`],
   );
   const sequence = Number(last[0].ultimo) + 1;
   if (sequence > MAX_DAILY_SEQUENCE) {
     throw new AppError(409, "O limite de pedidos de hoje foi atingido.", undefined, "LIMITE_DIARIO");
   }
-  const codigo = formatOrderCode(CODE_PREFIX.ONLINE, sequence);
+  return formatOrderCode(prefix, sequence);
+};
 
-  // 6) Grava pedido, itens, baixa de estoque, movimentação e histórico.
-  const [inserted] = await conn.execute<ResultSetHeader>(
-    `INSERT INTO pedido (id_usuario, id_janela, codigo, data, origem, status, total, forma_pagamento)
-     VALUES (?, ?, ?, ?, 'ONLINE', 'RECEBIDO', ?, 'NO_BALCAO')`,
-    [input.idUsuario, slot.id_janela, codigo, today, centsToDecimal(totalCents)],
-  );
-  const idPedido = inserted.insertId;
-
+// Grava os itens, baixa o estoque, registra a movimentação e abre o histórico do pedido.
+// `idUsuario` é quem fez a operação (o aluno, ou o operador do balcão).
+const saveItemsAndHistory = async (
+  conn: PoolConnection,
+  { idPedido, idUsuario, codigo, priced }: { idPedido: number; idUsuario: number; codigo: string; priced: PricedItem[] },
+): Promise<void> => {
   for (const item of priced) {
     await conn.execute(
       "INSERT INTO item_pedido (id_pedido, id_produto, quantidade, preco_unitario) VALUES (?, ?, ?, ?)",
       [idPedido, item.id_produto, item.quantidade, item.unitPrice],
     );
+    // Produto sem contagem não tem saldo para baixar nem movimentação de estoque.
+    if (!item.tracked) continue;
     // Estoque baixa ao confirmar o pedido; volta se ele for cancelado.
     await conn.execute("UPDATE produto SET estoque = estoque - ? WHERE id_produto = ?", [
       item.quantidade,
@@ -169,25 +212,49 @@ const attemptCreate = async (conn: PoolConnection, input: NewOnlineOrder, now: D
     await conn.execute(
       `INSERT INTO movimentacao_estoque (id_produto, id_usuario, id_pedido, tipo, quantidade, motivo)
        VALUES (?, ?, ?, 'VENDA', ?, ?)`,
-      [item.id_produto, input.idUsuario, idPedido, item.quantidade, `Pedido ${codigo}`],
+      [item.id_produto, idUsuario, idPedido, item.quantidade, `Pedido ${codigo}`],
     );
   }
 
   await conn.execute(
     "INSERT INTO historico_status_pedido (id_pedido, id_usuario, status) VALUES (?, ?, 'RECEBIDO')",
-    [idPedido, input.idUsuario],
+    [idPedido, idUsuario],
   );
+};
+
+export type NewCounterOrder = {
+  idOperador: number;
+  itens: RequestedItem[];
+  formaPagamento: string;
+};
+
+// Pedido presencial: sem aluno e sem janela, código com a letra B. Entra na mesma fila da cantina.
+const attemptCreateCounter = async (conn: PoolConnection, input: NewCounterOrder, now: Date): Promise<number> => {
+  const today = toLocalDate(now);
+  await conn.beginTransaction();
+
+  const { priced, totalCents } = await lockAndPriceItems(conn, input.itens);
+  const codigo = await nextOrderCode(conn, today, CODE_PREFIX.BALCAO);
+
+  const [inserted] = await conn.execute<ResultSetHeader>(
+    `INSERT INTO pedido (id_usuario, id_janela, codigo, data, origem, status, total, forma_pagamento)
+     VALUES (NULL, NULL, ?, ?, 'BALCAO', 'RECEBIDO', ?, ?)`,
+    [codigo, today, centsToDecimal(totalCents), input.formaPagamento],
+  );
+  const idPedido = inserted.insertId;
+
+  await saveItemsAndHistory(conn, { idPedido, idUsuario: input.idOperador, codigo, priced });
 
   await conn.commit();
   return idPedido;
 };
 
-export const createOnlineOrder = async (input: NewOnlineOrder, now: Date = new Date()): Promise<number> => {
-  // Refaz a transação inteira em colisão de código ou deadlock (raros, mas possíveis).
+// Refaz a transação inteira em colisão de código ou deadlock (raros, mas possíveis).
+const withOrderTransaction = async (work: (conn: PoolConnection) => Promise<number>): Promise<number> => {
   for (let attempt = 1; ; attempt++) {
     const conn = await db.getConnection();
     try {
-      return await attemptCreate(conn, input, now);
+      return await work(conn);
     } catch (error) {
       await conn.rollback().catch(() => undefined);
       if (!isRetryable(error) || attempt >= 4) throw error;
@@ -196,6 +263,12 @@ export const createOnlineOrder = async (input: NewOnlineOrder, now: Date = new D
     }
   }
 };
+
+export const createOnlineOrder = (input: NewOnlineOrder, now: Date = new Date()): Promise<number> =>
+  withOrderTransaction((conn) => attemptCreate(conn, input, now));
+
+export const createCounterOrder = (input: NewCounterOrder, now: Date = new Date()): Promise<number> =>
+  withOrderTransaction((conn) => attemptCreateCounter(conn, input, now));
 
 type OrderRow = RowDataPacket & {
   id_pedido: number;
@@ -374,6 +447,7 @@ type StaffOrderRow = RowDataPacket & {
   origem: "ONLINE" | "BALCAO";
   status: OrderStatus;
   total: string;
+  forma_pagamento: string | null;
   data_criacao: Date;
   cliente_nome: string | null;
   cliente_matricula: string | null;
@@ -396,6 +470,7 @@ export type StaffOrder = {
   origem: "ONLINE" | "BALCAO";
   status: OrderStatus;
   total: string;
+  forma_pagamento: string | null;
   criado_em: Date;
   /** Nome/matrícula de quem pediu; nulo no pedido de balcão. */
   cliente_nome: string | null;
@@ -415,7 +490,7 @@ export const listOrdersForStaff = async (options: {
 
   const [orders] = await db.execute<StaffOrderRow[]>(
     `SELECT p.id_pedido, p.codigo, DATE_FORMAT(p.data, '%Y-%m-%d') AS data,
-            p.origem, p.status, p.total, p.data_criacao,
+            p.origem, p.status, p.total, p.forma_pagamento, p.data_criacao,
             u.nome AS cliente_nome, u.matricula AS cliente_matricula,
             j.id_janela,
             TIME_FORMAT(j.hora_inicio, '%H:%i:%s') AS hora_inicio,
@@ -459,6 +534,7 @@ export const listOrdersForStaff = async (options: {
     origem: o.origem,
     status: o.status,
     total: o.total,
+    forma_pagamento: o.forma_pagamento,
     criado_em: o.data_criacao,
     cliente_nome: o.cliente_nome,
     cliente_matricula: o.cliente_matricula,
@@ -517,7 +593,11 @@ export const cancelOrder = async (idPedido: number, actor: CancelActor, motivo: 
 
     // Devolve o estoque que foi baixado quando o pedido foi confirmado.
     const [items] = await conn.execute<CancelItemRow[]>(
-      "SELECT id_produto, quantidade FROM item_pedido WHERE id_pedido = ? ORDER BY id_produto",
+      `SELECT i.id_produto, i.quantidade
+         FROM item_pedido AS i
+         INNER JOIN produto AS p ON p.id_produto = i.id_produto
+        WHERE i.id_pedido = ? AND p.controla_estoque = TRUE
+        ORDER BY i.id_produto`,
       [idPedido],
     );
     for (const item of items) {

@@ -6,6 +6,8 @@ import { Alert } from "@/components/Alert";
 import { Button } from "@/components/Button";
 import { Input } from "@/components/Input";
 import { api, ApiError } from "@/lib/api";
+import { formatMoney } from "@/lib/format";
+import { paymentInfo } from "@/lib/payment";
 import type { Pedido } from "@/lib/types";
 
 type Props = {
@@ -30,7 +32,10 @@ export function DeliveryByCode({ onDelivered }: Props) {
     setFeedback(null);
     try {
       const pedido = await api<Pedido>("/pedidos/entregar", { method: "PATCH", json: { codigo: code } });
-      setFeedback({ tone: "success", message: `Pedido ${pedido.codigo} entregue.` });
+      // Na entrega pelo código, lembra de cobrar quando o pedido ainda não foi pago.
+      const payment = paymentInfo(pedido.forma_pagamento);
+      const reminder = payment.paid ? payment.label : `${payment.label} (${formatMoney(pedido.total)})`;
+      setFeedback({ tone: "success", message: `Pedido ${pedido.codigo} entregue. ${reminder}.` });
       setCodigo("");
       onDelivered();
     } catch (error) {

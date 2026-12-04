@@ -51,9 +51,27 @@ type ProductLockRow = RowDataPacket & {
   nome: string;
   estoque: number;
   estoque_minimo: number | null;
+  controla_estoque: number;
 };
 
-
+// Marca um produto sem contagem como esgotado (ou volta a vendê-lo).
+export const setSoldOut = async (idProduto: number, soldOut: boolean): Promise<void> => {
+  const [rows] = await db.execute<ProductLockRow[]>(
+    "SELECT id_produto, nome, controla_estoque FROM produto WHERE id_produto = ?",
+    [idProduto],
+  );
+  const product = rows[0];
+  if (!product) throw new AppError(404, "Produto não encontrado.", undefined, "PRODUTO_NAO_ENCONTRADO");
+  if (product.controla_estoque) {
+    throw new AppError(
+      409,
+      `${product.nome} é contado por unidade: registre entrada, saída ou perda.`,
+      undefined,
+      "PRODUTO_COM_QUANTIDADE",
+    );
+  }
+  await db.execute("UPDATE produto SET esgotado_manual = ? WHERE id_produto = ?", [soldOut, idProduto]);
+};
 
 export const listStockMovements = async (limit = 30): Promise<StockMovement[]> => {
   // O LIMIT vem de um inteiro já preso entre 1 e 100; a consulta continua parametrizada.
@@ -86,12 +104,21 @@ const attemptMovement = async (conn: PoolConnection, input: NewStockMovement): P
   await conn.beginTransaction();
 
   const [rows] = await conn.execute<ProductLockRow[]>(
-    "SELECT id_produto, nome, estoque, estoque_minimo FROM produto WHERE id_produto = ? FOR UPDATE",
+    "SELECT id_produto, nome, estoque, estoque_minimo, controla_estoque FROM produto WHERE id_produto = ? FOR UPDATE",
     [input.idProduto],
   );
   const product = rows[0];
   if (!product) {
     throw new AppError(404, "Produto não encontrado.", undefined, "PRODUTO_NAO_ENCONTRADO");
+  }
+
+  if (!product.controla_estoque) {
+    throw new AppError(
+      409,
+      `${product.nome} não é contado por unidade: apenas marque se esgotou.`,
+      undefined,
+      "PRODUTO_SEM_QUANTIDADE",
+    );
   }
 
   const remove = input.tipo === "SAIDA" || input.tipo === "PERDA";

@@ -5,7 +5,7 @@ USE ifome;
 -- Dados de exemplo para desenvolvimento. Senha de todos os usuarios de teste: 123456
 -- (hash bcrypt gerado com custo 10).
 
-INSERT INTO perfil (nome) VALUES ('ALUNO'), ('CANTINA'), ('GESTAO'), ('BENEFICIO');
+INSERT INTO perfil (nome) VALUES ('ALUNO'), ('CANTINA'), ('GESTAO'), ('BENEFICIO'), ('BALCAO');
 
 INSERT INTO usuario (nome, email, senha_hash, matricula, curso, id_perfil) VALUES
   ('Ana Beatriz Sousa', NULL, '$2b$10$ZZkrIhBBQEywVYq2DxRzM.tkjQ5IAhsj6r/lAea4uJYBneyOenZSm',
@@ -13,7 +13,9 @@ INSERT INTO usuario (nome, email, senha_hash, matricula, curso, id_perfil) VALUE
   ('Equipe da Cantina', 'cantina@ifma.local', '$2b$10$ZZkrIhBBQEywVYq2DxRzM.tkjQ5IAhsj6r/lAea4uJYBneyOenZSm',
    'cantina', NULL, (SELECT id_perfil FROM perfil WHERE nome = 'CANTINA')),
   ('Gestão do Campus', 'gestao@ifma.local', '$2b$10$ZZkrIhBBQEywVYq2DxRzM.tkjQ5IAhsj6r/lAea4uJYBneyOenZSm',
-   'gestao', NULL, (SELECT id_perfil FROM perfil WHERE nome = 'GESTAO'));
+   'gestao', NULL, (SELECT id_perfil FROM perfil WHERE nome = 'GESTAO')),
+  ('Atendimento no Balcão', 'balcao@ifma.local', '$2b$10$ZZkrIhBBQEywVYq2DxRzM.tkjQ5IAhsj6r/lAea4uJYBneyOenZSm',
+   'balcao', NULL, (SELECT id_perfil FROM perfil WHERE nome = 'BALCAO'));
 
 INSERT INTO categoria (nome) VALUES ('Lanches'), ('Café da manhã'), ('Bebidas');
 
@@ -36,6 +38,11 @@ INSERT INTO produto
    'Café com leite', 'Copo de 200 ml.', 3.00, '07:00', '21:00', 30, 5),
   ((SELECT id_categoria FROM categoria WHERE nome = 'Bebidas'),
    'Suco de acerola 300 ml', 'Suco natural da fruta.', 4.00, '07:00', '21:00', 0, 5);
+
+-- Itens feitos "a olho", sem contagem de unidades: a cantina só marca se esgotou.
+UPDATE produto SET controla_estoque = FALSE, estoque = 0, estoque_minimo = NULL
+ WHERE nome IN ('Cuscuz com ovo', 'Tapioca de queijo', 'Café com leite');
+UPDATE produto SET esgotado_manual = TRUE WHERE nome = 'Cuscuz com ovo';
 
 -- Janelas de retirada (15 min, limite de 30 pedidos), alinhadas aos intervalos do campus.
 INSERT INTO janela_retirada (hora_inicio, hora_fim, limite_pedidos) VALUES

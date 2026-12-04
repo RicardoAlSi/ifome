@@ -52,7 +52,7 @@ function SlotButton({ janela, selected, onSelect }: { janela: Janela; selected: 
 
 export default function HorarioPage() {
   const router = useRouter();
-  const { items, slot, setSlot } = useCart();
+  const { items, slot, setSlot, ready } = useCart();
   const { data, error, isLoading, mutate } = useSWR<Janela[]>(`/janelas?data=${toISODate()}`, fetcher, {
     refreshInterval: 10_000,
   });
@@ -60,8 +60,8 @@ export default function HorarioPage() {
 
   // Sem itens não há o que agendar.
   useEffect(() => {
-    if (items.length === 0) router.replace("/carrinho");
-  }, [items.length, router]);
+    if (ready && items.length === 0) router.replace("/carrinho");
+  }, [ready, items.length, router]);
 
   // Janelas que já passaram do prazo de antecedência nem aparecem.
   const janelas = useMemo(() => (data ?? []).filter((j) => j.estado !== "ENCERRADA"), [data]);

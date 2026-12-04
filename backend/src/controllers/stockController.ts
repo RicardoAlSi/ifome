@@ -6,8 +6,15 @@ import {
   countMovementsToday,
   createStockMovement,
   listStockMovements,
+  setSoldOut,
 } from "../models/stockModel.js";
-import type { CreateStockMovementInput, ListStockMovementsQuery } from "../schemas/index.js";
+import type { CreateStockMovementInput, ListStockMovementsQuery, SetSoldOutInput } from "../schemas/index.js";
+
+export const updateSoldOut = async (req: Request, res: Response): Promise<void> => {
+  const { esgotado } = req.body as SetSoldOutInput;
+  await setSoldOut(req.params.id as unknown as number, esgotado);
+  res.status(200).json({ esgotado });
+};
 
 // Tela de estoque: produtos (mesmo inativos, para reposição) + histórico recente + contagem do dia.
 export const getStock = async (req: Request, res: Response): Promise<void> => {

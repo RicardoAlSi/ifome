@@ -48,6 +48,10 @@ CREATE TABLE produto (
   estoque INT NOT NULL DEFAULT 0,
   estoque_minimo INT,
   ativo BOOLEAN NOT NULL DEFAULT TRUE,
+  -- FALSE = produto sem contagem de unidades (ex.: cuscuz): estoque é ignorado
+  -- e a cantina marca esgotado_manual quando acaba.
+  controla_estoque BOOLEAN NOT NULL DEFAULT TRUE,
+  esgotado_manual BOOLEAN NOT NULL DEFAULT FALSE,
   PRIMARY KEY (id_produto),
   CONSTRAINT fk_produto_categoria
     FOREIGN KEY (id_categoria) REFERENCES categoria (id_categoria),

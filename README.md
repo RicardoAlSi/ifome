@@ -11,22 +11,24 @@ Aplicativo web para organizar o atendimento e a gestão da cantina do IFMA Campu
 
 ## Status do projeto
 
-O fluxo do **aluno** está completo, do login à retirada: cardápio, carrinho, escolha da janela de retirada, pedido com código, acompanhamento, cancelamento e histórico. O **painel da cantina** também já funciona, com fila de pedidos em tempo real, entrega pelo código e controle de estoque. A **gestão** tem o cadastro de usuários, e o **painel da TV** ainda não existe.
+O fluxo do **aluno** está completo, do login à retirada: cardápio, carrinho, escolha da janela de retirada, pedido com código, acompanhamento, cancelamento e histórico. O **painel da cantina** também já funciona, com fila de pedidos em tempo real, entrega pelo código e controle de estoque. A **gestão** tem o cadastro de usuários, o **balcão** registra pedidos presenciais e o **painel da TV** chama os códigos.
 
 ### Implementado
 
 - **Backend:** Express + TypeScript, MySQL (`mysql2`), validação com Zod, JWT, proteção das rotas por perfil e erros com `codigo` legível por máquina.
 - **Aluno:** login, cardápio com busca e categorias, detalhe do produto, carrinho (com reconferência de estoque), escolha da janela, revisão e confirmação, tela do pedido com linha do tempo (atualiza sozinha), aviso de mudança de status, notificação do navegador quando fica pronto, cancelamento, "Meus pedidos", "Repetir pedido", banner de pedido ativo e perfil com tema claro/escuro.
 - **Cantina:** fila do dia agrupada por status e janela (atualiza a cada 5 s), filtros e busca por código/aluno, avanço de status (Recebido → Em preparo → Pronto → Entregue), cancelamento com motivo, marcação de "não retirado", entrega pelo código (`A-042`) e tela de estoque com entradas, saídas, perdas, alertas de mínimo, valor parado e histórico de movimentações.
+- **Balcão:** terminal em `/balcao` (perfil próprio) para o pedido presencial, com forma de pagamento; o pedido recebe código `B-001` e entra na fila da cantina.
+- **Painel da TV:** tela pública em `/painel` com os códigos "Em preparo" e "Pronto — retire" (atualiza a cada 3 s, sem nomes).
 - **Pedido:** criação em transação (vaga na janela, antecedência de 30 min, limite de 2 pedidos ativos, estoque e código `A-001`), cancelamento com devolução de estoque e avanço de status pela cantina.
 - **Banco:** `schema.sql`, `seed.sql` com dados de teste e `docker-compose.yml`.
 - **Testes:** Vitest no backend (regras de janela, pedido, perfis e schemas) e no frontend (formatadores, carrinho e componentes).
 
 ### Pendente
 
-- **Cantina:** pedido presencial (balcão) pela tela e edição do cadastro de produtos (hoje só a API de produtos existe; a tela de estoque ajusta entradas, saídas e perdas).
+- **Cantina:** edição do cadastro de produtos pela tela (hoje só a API de produtos existe; a tela de estoque ajusta entradas, saídas e perdas).
 - **Gestão:** relatórios de vendas por produto, dia e horário, e configuração de janelas, limites e estoque mínimo.
-- **Benefício e painel da TV:** consulta restrita ao almoço gratuito e painel público de chamada.
+- **Benefício:** consulta restrita ao almoço gratuito.
 - **Regras automáticas:** passar a "Não retirado" o pedido pronto não retirado até 30 min após o fim da janela (hoje a cantina faz isso manualmente pela tela).
 - **SUAP:** login institucional e consulta ao almoço gratuito dependem de autorização do IFMA.
 - **Notificações:** o aviso do navegador é disparado quando o pedido fica pronto com a tela aberta; push em segundo plano ainda depende de service worker e autorização do campus.
@@ -49,7 +51,7 @@ Pedidos e gestão no mesmo ambiente. O IFome organiza o atendimento assim:
 - monta o pedido pelo celular e escolhe uma **janela de retirada** de 15 minutos;
 - cada janela aceita no máximo 30 pedidos, e o pedido precisa ser feito com pelo menos 30 minutos de antecedência;
 - ao confirmar, o pedido recebe um **código** (ex.: `A-042`), que o aluno usa para acompanhar o preparo e retirar no balcão;
-- o pagamento continua no balcão, na retirada.
+- o cliente escolhe a forma de pagamento: Pix na hora (hoje **simulado**) ou débito, crédito e dinheiro na retirada.
 
 Do lado da cantina, a equipe recebe os pedidos agrupados por janela, sabe quanto preparar e confirma a entrega pelo código. O atendimento presencial continua existindo e usa o mesmo sistema, com o mesmo formato de código.
 
@@ -62,7 +64,8 @@ A proposta prevê o login com a conta institucional (SUAP) e a consulta, só pel
 | Perfil | O que faz |
 |---|---|
 | Aluno | Vê o cardápio, faz pedidos, escolhe a janela de retirada e acompanha o status pelo código |
-| Equipe da cantina | Vê a fila de pedidos, muda o status, confirma a entrega pelo código e registra pedidos presenciais e o estoque |
+| Equipe da cantina | Vê a fila de pedidos, muda o status, confirma a entrega pelo código e registra o estoque |
+| Balcão | Registra os pedidos presenciais; só acessa o terminal `/balcao` |
 | Gestão | Consulta relatórios de vendas e perdas e configura as regras (janelas, limites, estoque mínimo) |
 | Responsável pelo benefício | Consulta se um aluno tem direito ao almoço gratuito (informação visível só para esse perfil) |
 | Painel de chamada (TV) | Tela pública, sem login, que mostra os códigos "Em preparo" e "Pronto — retire" |
@@ -73,10 +76,11 @@ A proposta prevê o login com a conta institucional (SUAP) e a consulta, só pel
 |---|---|
 | Janela de retirada | Cada janela tem 15 minutos e um limite de pedidos (padrão: 30). Ao atingir o limite, aparece como Lotada e não pode ser escolhida. Com 5 vagas ou menos, aparece como "quase lotada". |
 | Antecedência | Pedidos online são aceitos até 30 minutos antes do início da janela (`SLOT_ADVANCE_MINUTES`). Janelas fora do prazo ficam Encerradas e nem aparecem para o aluno. |
-| Código do pedido | Letra + hífen + 3 dígitos (`A-042`). A numeração reinicia todo dia. Pedidos online usam `A`; a letra `B` está reservada ao balcão (decisão provisória). |
+| Código do pedido | Letra + hífen + 3 dígitos (`A-042`). A numeração reinicia todo dia. Pedidos online usam `A`; pedidos de balcão usam `B` (decisão provisória). |
 | Status | Recebido → Em preparo → Pronto para retirada → Entregue. O aluno só cancela enquanto está Recebido; a cantina cancela antes da entrega, informando o motivo. |
 | Não retirado | Pedido pronto e não retirado passa a Não retirado (hoje, mudança manual pela cantina). |
 | Estoque | Ao confirmar o pedido, as unidades **saem do estoque** (com movimentação `VENDA`) e **voltam** se o pedido for cancelado. Com estoque zerado o produto vira Esgotado; com estoque igual ou abaixo do mínimo, mostra "Últimas N". |
+| Produto sem contagem | Itens que não são medidos em unidades (ex.: cuscuz) têm `controla_estoque = false`: não baixam estoque e ficam Esgotado só quando a cantina marca. A marcação vale até a cantina desfazer. |
 | Horário de venda | Um item só aparece no cardápio dentro do seu horário de venda (ex.: café da manhã até 9h30). |
 | Pedidos ativos | Cada aluno pode ter no máximo 2 pedidos ativos (Recebido, Em preparo ou Pronto) no dia. |
 | Preço e total | Sempre calculados no servidor, a partir do banco. O cliente só envia a janela e os itens (id e quantidade). |
@@ -191,6 +195,15 @@ Criados pelo `seed.sql`. A senha de todos é `123456`.
 | Aluno | `20251INF0123` | Ana Beatriz Sousa |
 | Cantina | `cantina` | Equipe da Cantina |
 | Gestão | `gestao` | Gestão do Campus |
+| Balcão | `balcao` | Atendimento no Balcão |
+
+Banco criado antes do perfil de balcão não ganha o usuário sozinho: recrie o volume (`docker compose down -v && docker compose up -d --build`, apaga os dados de teste).
+
+**Importante:** um banco antigo também não tem as colunas de produto sem contagem, e o backend não funciona sem elas. Recrie o volume como acima ou rode a migração (não apaga dados):
+
+```bash
+docker exec -i ifome-mysql mysql -uroot -proot < database/migrations/001-produto-sem-quantidade.sql
+```
 
 Entre com `cantina` para abrir a fila em `/cantina` (ou `/cantina/estoque` para o estoque). A tela do aluno atualiza sozinha a cada 8 segundos e, na fila da cantina, a cada 5 segundos.
 
@@ -270,7 +283,9 @@ Todas começam em `/api`. Erros vêm como `{ "erro": "...", "codigo": "..." }`; 
 | GET | `/pedidos/:id` | Logado | Detalhe com itens e linha do tempo (o aluno só vê os próprios) |
 | PATCH | `/pedidos/entregar` | Cantina | Entrega pelo código do dia (ex.: `A-042`); o pedido precisa estar Pronto |
 | PATCH | `/pedidos/:id/cancelar` | Aluno, Cantina | Cancela e devolve o estoque (aluno: só se Recebido; cantina: com `motivo`) |
+| POST | `/pedidos/balcao` | Balcão | Pedido presencial (`itens` e `forma_pagamento`); devolve o código `B-…` |
 | PATCH | `/pedidos/:id/status` | Cantina | Avança o status (Em preparo → Pronto → Entregue ou Não retirado) |
+| GET | `/painel` | Público | Só os códigos de hoje em preparo e prontos (painel da TV) |
 | GET | `/estoque` | Cantina, Gestão | Produtos, histórico de movimentações e total do dia; aceita `?limite=` |
 | POST | `/estoque/movimentacoes` | Cantina | Registra entrada, saída ou perda (`PERDA` exige `motivo`) e devolve o saldo |
 
@@ -299,7 +314,7 @@ Todas começam em `/api`. Erros vêm como `{ "erro": "...", "codigo": "..." }`; 
 
 - O login usa matrícula e senha com usuários de exemplo; o botão "Entrar com SUAP" é só o visual do protótipo.
 - O token JWT (8 h) fica no `localStorage` e vai no cabeçalho `Authorization: Bearer`. Uma alternativa mais segura seria cookie `httpOnly`.
-- O pagamento é no balcão; o pagamento online depende de definição posterior.
+- O Pix é uma **simulação**: o QR Code não cobra nada e o pedido é marcado como pago só porque a pessoa confirmou. Cobrança real depende de um provedor de pagamento que confirme o recebimento no servidor.
 - O estoque é controlado por produto e baixa ao confirmar o pedido. O controle por ingredientes ainda precisa ser definido com a cantina.
 - "Balcão 2 · Cantina" (local de retirada) e o horário de funcionamento (7h às 21h) são constantes no frontend (`src/lib/config.ts`).
 - Preferências do perfil (tema e notificações) ficam no navegador.

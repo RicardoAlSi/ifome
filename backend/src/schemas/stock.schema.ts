@@ -20,6 +20,11 @@ export const createStockMovementSchema = z
     }
   });
 
+// Produto sem contagem de unidades: a cantina só diz se esgotou.
+export const setSoldOutSchema = z.object({ esgotado: z.boolean() }).strict();
+
+export type SetSoldOutInput = z.infer<typeof setSoldOutSchema>;
+
 // Histórico recente de movimentações exibido na tela de estoque.
 export const listStockMovementsQuerySchema = z.object({
   limite: z.coerce.number().int().min(1).max(100).optional(),

@@ -19,6 +19,7 @@ const produto = (over: Partial<Produto> = {}): Produto => ({
   horario_fim: null,
   estoque: 10,
   estoque_minimo: 2,
+  controla_estoque: true,
   ativo: true,
   disponibilidade: "DISPONIVEL",
   ...over,
@@ -65,6 +66,12 @@ describe("carrinho", () => {
     const { result } = setup();
     act(() => result.current.add(produto({ estoque: 0, disponibilidade: "ESGOTADO" }), 1));
     expect(result.current.count).toBe(0);
+  });
+
+  it("produto sem contagem aceita pedido mesmo com estoque zero", () => {
+    const { result } = setup();
+    act(() => result.current.add(produto({ controla_estoque: false, estoque: 0 }), 2));
+    expect(result.current.quantityOf(1)).toBe(2);
   });
 
   it("quantidade zero remove o item", () => {

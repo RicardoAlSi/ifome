@@ -39,6 +39,24 @@ export function StockProductCard({ produto, onChanged }: Props) {
   const [success, setSuccess] = useState<string | null>(null);
 
   const level = stockLevel(produto);
+  const counted = produto.controla_estoque !== false;
+  const soldOut = level === "ESGOTADO";
+
+  // Marcações simples: esgotou/voltou (sem contagem) e a troca entre os dois tipos de produto.
+  const patch = async (path: string, json: Record<string, boolean>) => {
+    setSaving(true);
+    setError(null);
+    setSuccess(null);
+    setTipo(null);
+    try {
+      await api(path, { method: "PATCH", json });
+      onChanged();
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "Não foi possível atualizar o produto.");
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const open = (next: ManualType) => {
     setTipo(next);
@@ -103,10 +121,25 @@ export function StockProductCard({ produto, onChanged }: Props) {
           </p>
         </div>
         <span className={cn("shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold", levelStyle[level])}>
-          {STOCK_LEVEL_LABEL[level]}
+          {!counted && level === "OK" ? "Disponível" : STOCK_LEVEL_LABEL[level]}
         </span>
       </div>
 
+      {!counted && (
+        <div className="mt-3 flex flex-col gap-2">
+          <p className="text-xs text-tinta-suave">Sem contagem de unidades: marque quando acabar.</p>
+          <Button
+            variant={soldOut ? "primary" : "danger"}
+            loading={saving}
+            className="h-11"
+            onClick={() => patch(`/estoque/produtos/${produto.id_produto}/esgotado`, { esgotado: !soldOut })}
+          >
+            {soldOut ? "Voltar a vender" : "Marcar como esgotado"}
+          </Button>
+        </div>
+      )}
+
+      {counted && (
       <div className="mt-3 flex items-end justify-between gap-2">
         <div>
           <p className="text-2xl font-bold leading-none">
@@ -143,6 +176,16 @@ export function StockProductCard({ produto, onChanged }: Props) {
           </button>
         </div>
       </div>
+      )}
+
+      <button
+        type="button"
+        disabled={saving}
+        onClick={() => patch(`/produtos/${produto.id_produto}`, { controla_estoque: !counted })}
+        className="mt-3 text-xs font-semibold text-ifma-azul"
+      >
+        {counted ? "Não contar unidades deste item" : "Passar a contar por unidade"}
+      </button>
 
       {success && <Alert tone="success" className="mt-3" title={success} />}
       {error && !tipo && <Alert tone="error" className="mt-3" title={error} />}

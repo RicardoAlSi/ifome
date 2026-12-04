@@ -8,7 +8,9 @@ import { OrderCode } from "@/components/OrderCode";
 import { StatusBadge } from "@/components/StatusBadge";
 import { Textarea } from "@/components/Textarea";
 import { api, ApiError } from "@/lib/api";
+import { cn } from "@/lib/cn";
 import { formatElapsed, formatMoney, formatTimeRange } from "@/lib/format";
+import { paymentInfo } from "@/lib/payment";
 import { STATUS_LABEL, type PedidoCantina, type StatusPedido } from "@/lib/types";
 
 type Props = {
@@ -26,6 +28,7 @@ export function OrderQueueCard({ pedido, onChanged }: Props) {
   const [motivo, setMotivo] = useState("");
 
   const itemsSummary = pedido.itens.map((item) => `${item.quantidade}× ${item.nome}`).join(" · ");
+  const payment = paymentInfo(pedido.forma_pagamento);
   const ativo = pedido.status === "RECEBIDO" || pedido.status === "EM_PREPARO" || pedido.status === "PRONTO";
 
   const update = async (status: StatusPedido, reason?: string) => {
@@ -87,12 +90,23 @@ export function OrderQueueCard({ pedido, onChanged }: Props) {
       <p className="mt-1 text-xs text-tinta-suave">
         {pedido.itens.reduce((total, item) => total + item.quantidade, 0)} itens · {formatMoney(pedido.total)}
       </p>
+      {pedido.status !== "CANCELADO" && (
+        <p
+          className={cn(
+            "mt-2 w-fit rounded-full px-3 py-1 text-xs font-semibold",
+            payment.paid ? "bg-verde-claro text-ifma-verde-escuro" : "bg-amarelo-claro text-amarelo-texto",
+          )}
+        >
+          {payment.label}
+        </p>
+      )}
 
       {error && <Alert tone="error" className="mt-3" title={error} />}
 
       {confirming === "CANCELADO" && (
         <Alert tone="warning" className="mt-3" title={`Cancelar o pedido ${pedido.codigo}?`}>
           <p>As unidades voltam ao estoque e o aluno é avisado na tela do pedido.</p>
+          {payment.paid && <p className="font-semibold">Já foi pago no Pix: devolva o valor ao cliente.</p>}
           <Textarea
             label="Motivo do cancelamento"
             className="mt-3"

@@ -1,6 +1,7 @@
 ﻿import { Router } from "express";
 import authRoutes from "./authRoutes.js";
 import orderRoutes from "./orderRoutes.js";
+import panelRoutes from "./panelRoutes.js";
 import productRoutes from "./productRoutes.js";
 import slotRoutes from "./slotRoutes.js";
 import stockRoutes from "./stockRoutes.js";
@@ -18,5 +19,6 @@ router.use("/janelas", slotRoutes);
 router.use("/pedidos", orderRoutes);
 router.use("/estoque", stockRoutes);
 router.use("/usuarios", userRoutes);
+router.use("/painel", panelRoutes);
 
 export default router;

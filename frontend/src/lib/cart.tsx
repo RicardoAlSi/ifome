@@ -2,8 +2,8 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { useAuth } from "./auth";
-import { MAX_QTY_PER_ITEM } from "./config";
 import { toNumber } from "./format";
+import { maxQuantity } from "./stock";
 import type { Produto } from "./types";
 
 export type CartItem = {
@@ -19,6 +19,8 @@ export type SelectedSlot = { id_janela: number; hora_inicio: string; hora_fim: s
 
 type CartContextValue = {
   items: CartItem[];
+  /** false até o carrinho salvo terminar de carregar: não redirecione antes disso. */
+  ready: boolean;
   slot: SelectedSlot | null;
   setSlot: (slot: SelectedSlot | null) => void;
   count: number;
@@ -65,7 +67,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
 
   const add = useCallback((produto: Produto, quantidade = 1) => {
     // Nunca passa do estoque nem do limite por item.
-    const limit = Math.min(MAX_QTY_PER_ITEM, produto.estoque);
+    const limit = maxQuantity(produto);
     setItems((current) => {
       const existing = current.find((i) => i.id_produto === produto.id_produto);
       if (!existing) {
@@ -101,6 +103,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   const value = useMemo<CartContextValue>(
     () => ({
       items,
+      ready: loaded,
       slot,
       setSlot,
       count: items.reduce((sum, i) => sum + i.quantidade, 0),
@@ -111,7 +114,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       clear,
       quantityOf: (id) => items.find((i) => i.id_produto === id)?.quantidade ?? 0,
     }),
-    [items, slot, add, setQuantity, remove, clear],
+    [items, loaded, slot, add, setQuantity, remove, clear],
   );
 
   return <CartContext.Provider value={value}>{children}</CartContext.Provider>;

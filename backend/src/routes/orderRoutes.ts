@@ -1,6 +1,7 @@
 ﻿import { Router } from "express";
 import {
   cancelOrder,
+  createCounterSale,
   createOrder,
   deliverOrder,
   getMyOrders,
@@ -14,6 +15,7 @@ import { PERFIS, requireRole } from "../middlewares/requireRole.js";
 import { validate } from "../middlewares/validate.js";
 import {
   cancelOrderSchema,
+  createCounterOrderSchema,
   createOrderSchema,
   deliverByCodeSchema,
   idParams,
@@ -28,6 +30,13 @@ const router = Router();
 router.use(requireAuth);
 
 router.post("/", requireRole(PERFIS.ALUNO), validate({ body: createOrderSchema }), asyncHandler(createOrder));
+// Atendimento presencial: rota exclusiva do perfil BALCAO.
+router.post(
+  "/balcao",
+  requireRole(PERFIS.BALCAO),
+  validate({ body: createCounterOrderSchema }),
+  asyncHandler(createCounterSale),
+);
 router.get(
   "/meus",
   requireRole(PERFIS.ALUNO),

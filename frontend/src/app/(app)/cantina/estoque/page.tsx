@@ -98,7 +98,10 @@ export default function EstoquePage() {
   const resumo = useMemo(() => {
     const byLevel: Record<NivelEstoque, number> = { OK: 0, BAIXO: 0, ESGOTADO: 0 };
     for (const produto of produtos) byLevel[stockLevel(produto)] += 1;
-    const valor = produtos.reduce((total, produto) => total + produto.estoque * Number(produto.preco), 0);
+    // Itens sem contagem de unidades não têm saldo para valorar.
+    const valor = produtos
+      .filter((produto) => produto.controla_estoque !== false)
+      .reduce((total, produto) => total + produto.estoque * Number(produto.preco), 0);
     return { ...byLevel, valor };
   }, [produtos]);
 

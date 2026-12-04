@@ -32,6 +32,8 @@ export const createOrderSchema = z
   .object({
     id_janela: bodyId,
     itens: orderItems,
+    // Pix é pago (simulado) ao confirmar; as demais formas, na retirada.
+    forma_pagamento: z.enum(["Pix", "Débito", "Crédito", "Dinheiro"]).optional(),
   })
   .strict();
 

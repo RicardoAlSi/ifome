@@ -34,6 +34,8 @@ export type Produto = {
   horario_fim: string | null;
   estoque: number;
   estoque_minimo: number | null;
+  /** false = sem contagem de unidades (estoque é ignorado). */
+  controla_estoque: boolean;
   ativo: boolean;
   disponibilidade: Disponibilidade;
 };
@@ -93,6 +95,7 @@ export type PedidoCantina = {
   origem: "ONLINE" | "BALCAO";
   status: StatusPedido;
   total: string;
+  forma_pagamento: string | null;
   criado_em: string;
   cliente_nome: string | null;
   cliente_matricula: string | null;

@@ -15,6 +15,8 @@ export type ProductData = {
   estoque: number;
   estoque_minimo: number | null;
   ativo: boolean;
+  /** false = sem contagem de unidades; a cantina marca "esgotado" manualmente. */
+  controla_estoque?: boolean;
 };
 
 type ProductRow = RowDataPacket & {
@@ -30,6 +32,8 @@ type ProductRow = RowDataPacket & {
   estoque: number;
   estoque_minimo: number | null;
   ativo: boolean | number;
+  controla_estoque: boolean | number;
+  esgotado_manual: boolean | number;
 };
 
 export type Product = {
@@ -45,6 +49,7 @@ export type Product = {
   estoque: number;
   estoque_minimo: number | null;
   ativo: boolean;
+  controla_estoque: boolean;
   disponibilidade: ProductAvailability;
 };
 
@@ -62,15 +67,31 @@ const SELECT_PRODUCT = `
     TIME_FORMAT(p.horario_fim, '%H:%i:%s') AS horario_fim,
     p.estoque,
     p.estoque_minimo,
-    p.ativo
+    p.ativo,
+    p.controla_estoque,
+    p.esgotado_manual
   FROM produto AS p
   INNER JOIN categoria AS c ON c.id_categoria = p.id_categoria`;
 
 // Converte o tipo booleano do MySQL e calcula o rótulo de estoque enviado pela API.
 const toProduct = (row: ProductRow): Product => ({
-  ...row,
+  id_produto: row.id_produto,
+  id_categoria: row.id_categoria,
+  categoria: row.categoria,
+  nome: row.nome,
+  descricao: row.descricao,
+  preco: row.preco,
+  foto: row.foto,
+  horario_inicio: row.horario_inicio,
+  horario_fim: row.horario_fim,
+  estoque: row.estoque,
+  estoque_minimo: row.estoque_minimo,
   ativo: Boolean(row.ativo),
-  disponibilidade: getProductAvailability(row.estoque, row.estoque_minimo),
+  controla_estoque: Boolean(row.controla_estoque),
+  disponibilidade: getProductAvailability(row.estoque, row.estoque_minimo, {
+    tracked: Boolean(row.controla_estoque),
+    soldOut: Boolean(row.esgotado_manual),
+  }),
 });
 
 export const listProducts = async (categoryId?: number): Promise<Product[]> => {
@@ -121,8 +142,8 @@ export const createProduct = async (product: ProductData): Promise<number> => {
   const [result] = await db.execute<ResultSetHeader>(
     `INSERT INTO produto (
       id_categoria, nome, descricao, preco, foto,
-      horario_inicio, horario_fim, estoque, estoque_minimo, ativo
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      horario_inicio, horario_fim, estoque, estoque_minimo, ativo, controla_estoque
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       product.id_categoria,
       product.nome,
@@ -134,6 +155,7 @@ export const createProduct = async (product: ProductData): Promise<number> => {
       product.estoque,
       product.estoque_minimo,
       product.ativo,
+      product.controla_estoque ?? true,
     ],
   );
   return result.insertId;
@@ -151,6 +173,7 @@ const UPDATABLE_COLUMNS = [
   "estoque",
   "estoque_minimo",
   "ativo",
+  "controla_estoque",
 ] as const;
 
 // Indica se os dados trazem ao menos uma coluna que o UPDATE pode alterar.

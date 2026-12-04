@@ -12,8 +12,8 @@ import { StickyAction } from "@/components/StickyAction";
 import { AvailabilityBadge } from "@/components/StatusBadge";
 import { ApiError, fetcher } from "@/lib/api";
 import { useCart } from "@/lib/cart";
-import { MAX_QTY_PER_ITEM } from "@/lib/config";
 import { formatHourLabel, formatMoney, formatSaleWindow, toNumber } from "@/lib/format";
+import { maxQuantity } from "@/lib/stock";
 import type { Produto } from "@/lib/types";
 
 export default function ProdutoPage() {
@@ -24,7 +24,7 @@ export default function ProdutoPage() {
   const [quantidade, setQuantidade] = useState(1);
 
   const soldOut = produto?.disponibilidade === "ESGOTADO";
-  const max = produto ? Math.min(MAX_QTY_PER_ITEM, produto.estoque) : 1;
+  const max = produto ? maxQuantity(produto) : 1;
 
   // Garante que a quantidade escolhida nunca passa do estoque quando ele muda.
   useEffect(() => {

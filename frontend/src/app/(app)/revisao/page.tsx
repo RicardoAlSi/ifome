@@ -8,6 +8,7 @@ import { Alert } from "@/components/Alert";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
 import { PageHeader } from "@/components/PageHeader";
+import { PaymentPicker, type FormaPagamento } from "@/components/PaymentPicker";
 import { StickyAction } from "@/components/StickyAction";
 import { api, ApiError } from "@/lib/api";
 import { useCart } from "@/lib/cart";
@@ -20,17 +21,18 @@ type Failure = { codigo?: CodigoErro | string; message: string; nome?: string };
 
 export default function RevisaoPage() {
   const router = useRouter();
-  const { items, total, slot, clear } = useCart();
+  const { items, total, slot, clear, ready } = useCart();
   const [sending, setSending] = useState(false);
   const [failure, setFailure] = useState<Failure | null>(null);
+  const [pagamento, setPagamento] = useState<FormaPagamento | null>(null);
   // Depois de confirmar o carrinho é esvaziado; este sinal evita o redirecionamento de "carrinho vazio".
   const confirmed = useRef(false);
 
   useEffect(() => {
-    if (confirmed.current) return;
+    if (!ready || confirmed.current) return;
     if (items.length === 0) router.replace("/carrinho");
     else if (!slot) router.replace("/horario");
-  }, [items.length, slot, router]);
+  }, [ready, items.length, slot, router]);
 
   if (!slot || items.length === 0) return <PageHeader title="Revisar pedido" back />;
 
@@ -43,10 +45,14 @@ export default function RevisaoPage() {
     setSending(true);
     setFailure(null);
     try {
-      // Só ids e quantidades: o servidor define aluno, preços e total.
+      // O servidor define aluno, preços e total; daqui vão só janela, itens e forma de pagamento.
       const pedido = await api<Pedido>("/pedidos", {
         method: "POST",
-        json: { id_janela: slot.id_janela, itens: items.map((i) => ({ id_produto: i.id_produto, quantidade: i.quantidade })) },
+        json: {
+          id_janela: slot.id_janela,
+          itens: items.map((i) => ({ id_produto: i.id_produto, quantidade: i.quantidade })),
+          forma_pagamento: pagamento,
+        },
       });
       confirmed.current = true;
       clear();
@@ -66,7 +72,7 @@ export default function RevisaoPage() {
     <>
       <PageHeader title="Revisar pedido" back />
 
-      <div className="flex flex-col gap-3 px-4 pb-28">
+      <div className="flex flex-col gap-3 px-4 pb-32">
         {slotLost && (
           <Alert tone="error" title={`O horário ${range} ${failure?.codigo === "JANELA_LOTADA" ? "lotou agora" : "não aceita mais pedidos"}`}>
             Escolha outro horário para confirmar seu pedido.
@@ -124,13 +130,22 @@ export default function RevisaoPage() {
           </p>
         </Card>
 
-        <Card>
-          <h2 className="text-lg font-bold">Forma de pagamento</h2>
-          <p className="mt-1 text-tinta-suave">No balcão, na retirada.</p>
-        </Card>
+        <PaymentPicker
+          value={pagamento}
+          onChange={setPagamento}
+          total={total}
+          pixHint="Pague pelo app do seu banco antes de confirmar"
+        />
+        {pagamento && pagamento !== "Pix" && (
+          <Alert tone="info" title="Pagamento na retirada">
+            Você paga no {pagamento.toLowerCase()} quando retirar o pedido no balcão.
+          </Alert>
+        )}
       </div>
 
       <StickyAction>
+        {/* Fundo sólido: o QR Code rola por trás do botão sem se misturar com ele. */}
+        <div className="-mx-4 -mb-4 border-t border-borda bg-fundo p-4">
         {slotLost ? (
           <Link
             href="/horario"
@@ -154,10 +169,22 @@ export default function RevisaoPage() {
             Ver meus pedidos
           </Link>
         ) : (
-          <Button loading={sending} icon={!sending && <CheckCircle2 className="size-5" aria-hidden />} onClick={confirm}>
-            {sending ? "Enviando pedido…" : "Confirmar pedido"}
+          <Button
+            disabled={!pagamento}
+            loading={sending}
+            icon={!sending && <CheckCircle2 className="size-5" aria-hidden />}
+            onClick={confirm}
+          >
+            {sending
+              ? "Enviando pedido…"
+              : !pagamento
+                ? "Escolha o pagamento"
+                : pagamento === "Pix"
+                  ? "Já paguei · Confirmar pedido"
+                  : "Confirmar pedido"}
           </Button>
         )}
+        </div>
       </StickyAction>
     </>
   );

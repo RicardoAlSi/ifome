@@ -8,6 +8,8 @@ export const PERFIS = {
   CANTINA: "CANTINA",
   GESTAO: "GESTAO",
   BENEFICIO: "BENEFICIO",
+  /** Terminal de atendimento presencial: só registra pedidos de balcão. */
+  BALCAO: "BALCAO",
 } as const;
 
 export type PerfilNome = (typeof PERFIS)[keyof typeof PERFIS];

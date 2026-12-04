@@ -14,6 +14,7 @@ export const createProductSchema = z
     estoque: z.number().int().nonnegative().max(1_000_000).optional().default(0),
     estoque_minimo: z.number().int().nonnegative().max(1_000_000).nullable().optional().default(null),
     ativo: z.boolean().optional().default(true),
+    controla_estoque: z.boolean().optional().default(true),
   })
   .strict()
   .superRefine(checkTimeRange);
@@ -32,6 +33,7 @@ export const patchProductSchema = z
     estoque: z.number().int().nonnegative().max(1_000_000).optional(),
     estoque_minimo: z.number().int().nonnegative().max(1_000_000).nullable().optional(),
     ativo: z.boolean().optional(),
+    controla_estoque: z.boolean().optional(),
   })
   .strict()
   .superRefine((product, context) => {
