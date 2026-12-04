@@ -21,7 +21,7 @@ O fluxo do **aluno** está completo, do login à retirada: cardápio, carrinho, 
 - **Cardápio:** a cantina adiciona, edita, retira e reativa itens em `/cantina/produtos` (retirar só desativa).
 - **Balcão:** terminal em `/balcao` (perfil próprio) para o pedido presencial, com forma de pagamento; o pedido recebe código `B-001` e entra na fila da cantina.
 - **Painel da TV:** tela pública em `/painel` com os códigos "Em preparo" e "Pronto — retire" (atualiza a cada 3 s, sem nomes).
-- **Pedido:** criação em transação (vaga na janela, antecedência de 30 min, limite de 2 pedidos ativos, estoque e código `A-001`), cancelamento com devolução de estoque e avanço de status pela cantina.
+- **Pedido:** criação em transação (vaga na janela, antecedência de 15 min, limite de 2 pedidos ativos, estoque e código `A-001`), cancelamento com devolução de estoque e avanço de status pela cantina.
 - **Banco:** `schema.sql`, `seed.sql` com dados de teste e `docker-compose.yml`.
 - **Testes:** Vitest no backend (regras de janela, pedido, perfis e schemas) e no frontend (formatadores, carrinho e componentes).
 
@@ -49,8 +49,8 @@ Ainda não há dados medidos de tempo de espera, vendas ou perdas. Eles serão c
 Pedidos e gestão no mesmo ambiente. O IFome organiza o atendimento assim:
 
 - o aluno vê o cardápio com preço, horário de venda e disponibilidade em tempo real;
-- monta o pedido pelo celular e escolhe uma **janela de retirada** de 15 minutos;
-- cada janela aceita no máximo 30 pedidos, e o pedido precisa ser feito com pelo menos 30 minutos de antecedência;
+- monta o pedido pelo celular e escolhe **quando retirar**, em horários de 15 em 15 minutos ao longo de todo o dia;
+- cada horário aceita no máximo 30 pedidos, e o pedido precisa ser feito com pelo menos 15 minutos de antecedência;
 - ao confirmar, o pedido recebe um **código** (ex.: `A-042`), que o aluno usa para acompanhar o preparo e retirar no balcão;
 - o cliente escolhe a forma de pagamento: Pix na hora (hoje **simulado**) ou débito, crédito e dinheiro na retirada.
 
@@ -75,8 +75,9 @@ A proposta prevê o login com a conta institucional (SUAP) e a consulta, só pel
 
 | Regra | Descrição |
 |---|---|
-| Janela de retirada | Cada janela tem 15 minutos e um limite de pedidos (padrão: 30). Ao atingir o limite, aparece como Lotada e não pode ser escolhida. Com 5 vagas ou menos, aparece como "quase lotada". |
-| Antecedência | Pedidos online são aceitos até 30 minutos antes do início da janela (`SLOT_ADVANCE_MINUTES`). Janelas fora do prazo ficam Encerradas e nem aparecem para o aluno. |
+| Horário de retirada | Janelas de 15 minutos das 7h às 21h (Manhã, Tarde e Noite), sem ligação com os intervalos. Cada uma tem um limite de pedidos (padrão: 30), para a cantina não receber mais do que consegue preparar. O número de vagas só aparece quando restam 5 ou menos; lotada não pode ser escolhida. |
+| Antecedência | Pedidos online são aceitos até 15 minutos antes do início do horário (`SLOT_ADVANCE_MINUTES`). Horários fora do prazo nem aparecem para o aluno. |
+| Pix | No app, mostra QR Code e código copia e cola **simulados**, válidos por 10 minutos (contagem na própria tela). |
 | Código do pedido | Letra + hífen + 3 dígitos (`A-042`). A numeração reinicia todo dia. Pedidos online usam `A`; pedidos de balcão usam `B` (decisão provisória). |
 | Status | Recebido → Em preparo → Pronto para retirada → Entregue. O aluno só cancela enquanto está Recebido; a cantina cancela antes da entrega, informando o motivo. |
 | Não retirado | Pedido pronto e não retirado passa a Não retirado (hoje, mudança manual pela cantina). |
@@ -170,8 +171,8 @@ DB_USER=root
 DB_PASSWORD=root
 DB_NAME=ifome
 JWT_SECRET=troque-este-valor
-# Opcional: minutos de antecedência para pedir (padrão 30). Use 0 para testar fora do horário do intervalo.
-# SLOT_ADVANCE_MINUTES=30
+# Opcional: minutos de antecedência para pedir (padrão 15).
+# SLOT_ADVANCE_MINUTES=15
 ```
 
 O servidor usa o fuso `America/Sao_Paulo` (as janelas são horários de relógio do campus).
@@ -204,7 +205,10 @@ Banco criado antes do perfil de balcão não ganha o usuário sozinho: recrie o 
 
 ```bash
 docker exec -i ifome-mysql mysql -uroot -proot < database/migrations/001-produto-sem-quantidade.sql
+docker exec -i ifome-mysql mysql -uroot -proot < database/migrations/002-horarios-de-15-em-15.sql
 ```
+
+A segunda cria os horários de 15 em 15 minutos e desativa os antigos.
 
 Entre com `cantina` para abrir a fila em `/cantina` (ou `/cantina/estoque` para o estoque). A tela do aluno atualiza sozinha a cada 8 segundos e, na fila da cantina, a cada 5 segundos.
 

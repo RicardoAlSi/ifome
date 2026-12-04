@@ -1,7 +1,7 @@
 // Regras puras das janelas de retirada (sem banco), fáceis de testar.
 
-/** Minutos de antecedência exigidos para pedir (README: 30). Pode ser ajustado por ambiente. */
-export const SLOT_ADVANCE_MINUTES = Number(process.env.SLOT_ADVANCE_MINUTES ?? 30);
+/** Minutos de antecedência exigidos para pedir (padrão: 15). Pode ser ajustado por ambiente. */
+export const SLOT_ADVANCE_MINUTES = Number(process.env.SLOT_ADVANCE_MINUTES ?? 15);
 
 /** Com esta quantidade de vagas (ou menos) a janela é sinalizada como "quase lotada". */
 export const LOW_SLOTS_THRESHOLD = 5;

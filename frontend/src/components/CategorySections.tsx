@@ -9,14 +9,23 @@ type Props<T> = {
   items: T[];
   /** Desenha um produto; a lista e os títulos ficam por conta deste componente. */
   renderItem: (item: T) => React.ReactNode;
+  /** Ordem das seções; o padrão é a das categorias do cardápio. */
+  order?: string[];
+  /** Como os itens de uma seção se arrumam (padrão: um embaixo do outro). */
+  listClassName?: string;
 };
 
 /**
  * Lista de produtos dividida em seções, como nos apps de pedido: os botões no topo não filtram nada,
  * só levam até a seção, e o botão aceso acompanha a rolagem.
  */
-export function CategorySections<T extends { categoria: string }>({ items, renderItem }: Props<T>) {
-  const sections = useMemo(() => groupByCategory(items), [items]);
+export function CategorySections<T extends { categoria: string }>({
+  items,
+  renderItem,
+  order,
+  listClassName = "flex flex-col gap-3",
+}: Props<T>) {
+  const sections = useMemo(() => groupByCategory(items, order), [items, order]);
   const names = sections.map((s) => s.categoria).join("|");
   const prefix = useId();
   const bar = useRef<HTMLDivElement>(null);
@@ -104,7 +113,7 @@ export function CategorySections<T extends { categoria: string }>({ items, rende
           <h2 id={`${prefix}-${index}`} className="mb-2 text-xl font-bold">
             {section.categoria}
           </h2>
-          <div className="flex flex-col gap-3">{section.items.map(renderItem)}</div>
+          <div className={listClassName}>{section.items.map(renderItem)}</div>
         </section>
       ))}
     </div>

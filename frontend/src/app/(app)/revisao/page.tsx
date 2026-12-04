@@ -9,12 +9,14 @@ import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
 import { PageHeader } from "@/components/PageHeader";
 import { PaymentPicker, type FormaPagamento } from "@/components/PaymentPicker";
+import { PixCharge } from "@/components/PixCharge";
 import { StickyAction } from "@/components/StickyAction";
 import { api, ApiError } from "@/lib/api";
 import { useCart } from "@/lib/cart";
 import { cn } from "@/lib/cn";
 import { CANTINA } from "@/lib/config";
 import { formatMoney, formatTimeRange } from "@/lib/format";
+import { createDemoPix, useRemaining, type PixSession } from "@/lib/pix";
 import type { CodigoErro, Pedido } from "@/lib/types";
 
 type Failure = { codigo?: CodigoErro | string; message: string; nome?: string };
@@ -25,6 +27,15 @@ export default function RevisaoPage() {
   const [sending, setSending] = useState(false);
   const [failure, setFailure] = useState<Failure | null>(null);
   const [pagamento, setPagamento] = useState<FormaPagamento | null>(null);
+  // Cobrança Pix (simulada): criada ao escolher Pix; trocar de forma e voltar mantém o mesmo prazo.
+  const [pix, setPix] = useState<PixSession | null>(null);
+  const remaining = useRemaining(pix?.expiresAt ?? null);
+  const pixExpired = pagamento === "Pix" && remaining === 0;
+  const newPix = () => setPix(createDemoPix(Math.round(total * 100)));
+  const choosePayment = (forma: FormaPagamento) => {
+    setPagamento(forma);
+    if (forma === "Pix" && !pix) newPix();
+  };
   // Depois de confirmar o carrinho é esvaziado; este sinal evita o redirecionamento de "carrinho vazio".
   const confirmed = useRef(false);
 
@@ -42,6 +53,8 @@ export default function RevisaoPage() {
   const range = formatTimeRange(slot.hora_inicio, slot.hora_fim);
 
   const confirm = async () => {
+    // Confere o prazo no momento do toque, não só pelo último segundo desenhado.
+    if (pagamento === "Pix" && (!pix || Date.now() >= pix.expiresAt)) return;
     setSending(true);
     setFailure(null);
     try {
@@ -132,9 +145,11 @@ export default function RevisaoPage() {
 
         <PaymentPicker
           value={pagamento}
-          onChange={setPagamento}
+          onChange={choosePayment}
           total={total}
-          pixHint="Pague pelo app do seu banco antes de confirmar"
+          pixContent={
+            pix && <PixCharge session={pix} remaining={remaining ?? 0} total={total} onRenew={newPix} />
+          }
         />
         {pagamento && pagamento !== "Pix" && (
           <Alert tone="info" title="Pagamento na retirada">
@@ -170,7 +185,7 @@ export default function RevisaoPage() {
           </Link>
         ) : (
           <Button
-            disabled={!pagamento}
+            disabled={!pagamento || pixExpired}
             loading={sending}
             icon={!sending && <CheckCircle2 className="size-5" aria-hidden />}
             onClick={confirm}
@@ -179,7 +194,9 @@ export default function RevisaoPage() {
               ? "Enviando pedido…"
               : !pagamento
                 ? "Escolha o pagamento"
-                : pagamento === "Pix"
+                : pixExpired
+                  ? "Código expirado: gere outro"
+                  : pagamento === "Pix"
                   ? "Já paguei · Confirmar pedido"
                   : "Confirmar pedido"}
           </Button>

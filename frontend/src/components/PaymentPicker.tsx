@@ -10,12 +10,14 @@ type PaymentPickerProps = {
   value: FormaPagamento | null;
   onChange: (forma: FormaPagamento) => void;
   total: number;
-  /** Orientação abaixo do título do Pix (muda entre o balcão e o app do aluno). */
-  pixHint: string;
+  /** Orientação abaixo do título do Pix (balcão). */
+  pixHint?: string;
+  /** Substitui o QR simples por outra apresentação do Pix (app do aluno: código e contagem). */
+  pixContent?: React.ReactNode;
 };
 
 // Escolha da forma de pagamento; no Pix mostra o QR Code de demonstração.
-export function PaymentPicker({ value, onChange, total, pixHint }: PaymentPickerProps) {
+export function PaymentPicker({ value, onChange, total, pixHint, pixContent }: PaymentPickerProps) {
   return (
     <>
       <Card>
@@ -41,7 +43,8 @@ export function PaymentPicker({ value, onChange, total, pixHint }: PaymentPicker
         </div>
       </Card>
 
-      {value === "Pix" && (
+      {value === "Pix" && pixContent}
+      {value === "Pix" && !pixContent && (
         <Card className="flex flex-col items-center gap-2 text-center">
           <h2 className="text-lg font-bold">Pague com Pix agora</h2>
           <p className="rounded-full bg-amarelo-claro px-3 py-1 text-xs font-semibold text-amarelo-texto">

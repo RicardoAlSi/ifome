@@ -44,15 +44,12 @@ UPDATE produto SET controla_estoque = FALSE, estoque = 0, estoque_minimo = NULL
  WHERE nome IN ('Cuscuz com ovo', 'Tapioca de queijo', 'Café com leite');
 UPDATE produto SET esgotado_manual = TRUE WHERE nome = 'Cuscuz com ovo';
 
--- Janelas de retirada (15 min, limite de 30 pedidos), alinhadas aos intervalos do campus.
-INSERT INTO janela_retirada (hora_inicio, hora_fim, limite_pedidos) VALUES
-  ('09:25', '09:40', 30),
-  ('09:40', '09:55', 30),
-  ('11:50', '12:05', 30),
-  ('12:05', '12:20', 30),
-  ('12:20', '12:35', 30),
-  -- Intervalo da noite (a cantina abre ate 21h).
-  ('18:30', '18:45', 30),
-  ('18:45', '19:00', 30),
-  ('19:30', '19:45', 30),
-  ('20:00', '20:15', 30);
+-- Horarios de retirada de 15 em 15 minutos durante todo o funcionamento (7h as 21h),
+-- cada um com limite de 30 pedidos. O ultimo e 20:45-21:00.
+INSERT INTO janela_retirada (hora_inicio, hora_fim, limite_pedidos)
+WITH RECURSIVE horarios (inicio) AS (
+  SELECT CAST('07:00:00' AS TIME)
+  UNION ALL
+  SELECT ADDTIME(inicio, '00:15:00') FROM horarios WHERE inicio < '20:45:00'
+)
+SELECT inicio, ADDTIME(inicio, '00:15:00'), 30 FROM horarios;
