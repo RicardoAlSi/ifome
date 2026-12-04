@@ -1,0 +1,34 @@
+# Backend do IFome no Render. Os valores com "sync: false" sao preenchidos no painel
+# (nunca ficam no repositorio). O JWT_SECRET e gerado pelo proprio Render.
+services:
+  - type: web
+    name: ifome-api
+    runtime: node
+    plan: free
+    # Mesma regiao do banco (TiDB Cloud us-east-1), para as consultas serem rapidas.
+    region: virginia
+    rootDir: backend
+    buildCommand: npm install --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: TZ
+        value: America/Sao_Paulo
+      - key: DB_SSL
+        value: "true"
+      - key: DB_NAME
+        value: ifome
+      - key: DB_PORT
+        value: "4000"
+      - key: DB_ISOLATION
+        value: READ-COMMITTED
+      - key: DB_HOST
+        sync: false
+      - key: DB_USER
+        sync: false
+      - key: DB_PASSWORD
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
