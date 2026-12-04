@@ -1,8 +1,9 @@
 "use client";
 
-import { ClipboardList, Package } from "lucide-react";
+import { ClipboardList, LogOut, Package } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useAuth } from "@/lib/auth";
 import { cn } from "@/lib/cn";
 
 const items = [
@@ -13,6 +14,7 @@ const items = [
 // Menu inferior do painel da cantina. O de cima (BottomNav) é só do aluno.
 export function CantinaNav() {
   const pathname = usePathname();
+  const { logout } = useAuth();
   return (
     <nav
       aria-label="Painel da cantina"
@@ -39,6 +41,19 @@ export function CantinaNav() {
           </Link>
         );
       })}
+      {/* A cantina não tem tela de perfil, então a saída fica no próprio menu.
+          Sem sessão, o layout (app) redireciona para /login. */}
+      <button
+        type="button"
+        onClick={logout}
+        aria-label="Sair da conta"
+        className="flex flex-1 flex-col items-center justify-center gap-1 text-xs font-semibold text-tinta-suave"
+      >
+        <span className="grid h-8 w-14 place-items-center rounded-full">
+          <LogOut className="size-5" aria-hidden />
+        </span>
+        <span>Sair</span>
+      </button>
     </nav>
   );
 }
